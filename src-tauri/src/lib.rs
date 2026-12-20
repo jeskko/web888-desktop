@@ -5,6 +5,7 @@
 //! natively (engine.rs).
 
 pub mod engine;
+mod kiwi;
 mod smoke;
 pub mod ws;
 
@@ -22,6 +23,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            ws::ws_page,
             ws::ws_open,
             ws::ws_send,
             ws::ws_close,

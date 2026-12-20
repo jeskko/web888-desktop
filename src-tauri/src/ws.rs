@@ -10,6 +10,14 @@
 //!   `{"type":"open"}`, `{"type":"text","data"}`,
 //!   `{"type":"close","code","reason","opened"}`.
 //! * `ws_send(id, text)`, `ws_close(id, code, reason)`.
+//! * `ws_page(token)`: a page announces itself (a random token, once per
+//!   load). Sockets belong to the page that opened them: a new page's
+//!   token ends the old page's sockets (a browser closes its WebSockets
+//!   when it leaves a page), and an open from a page that is gone (a late
+//!   call while it unloads) is refused.
+//!
+//! A `kiwi://HOST[:PORT]` address opens a KiwiSDR through the adapter in
+//! kiwi.rs, which speaks web888's protocol to the page.
 
 use futures_util::{SinkExt, StreamExt};
 use serde::Serialize;
@@ -26,13 +34,14 @@ use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 
 /// How long a connect may take.
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+pub(crate) const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// The largest message taken from a receiver (a wide IQ frame is far less).
-const MAX_MESSAGE: usize = 16 << 20;
+pub(crate) const MAX_MESSAGE: usize = 16 << 20;
 /// Close code for a connection that failed or broke (as browsers report it).
-const ABNORMAL: u16 = 1006;
+pub(crate) const ABNORMAL: u16 = 1006;
 
-enum Cmd {
+/// From the page to a connection.
+pub(crate) enum Cmd {
     Text(String),
     Close(u16, String),
 }
@@ -44,7 +53,10 @@ pub struct Sockets(Arc<Inner>);
 #[derive(Default)]
 struct Inner {
     next: AtomicU32,
-    open: Mutex<HashMap<u32, mpsc::UnboundedSender<Cmd>>>,
+    /// The current page's token.
+    page: Mutex<String>,
+    /// Each socket: its page's token and its commands.
+    open: Mutex<HashMap<u32, (String, mpsc::UnboundedSender<Cmd>)>>,
 }
 
 #[derive(Serialize)]
@@ -65,29 +77,57 @@ fn json(ev: &Event) -> InvokeResponseBody {
     InvokeResponseBody::Json(serde_json::to_string(ev).unwrap_or_default())
 }
 
-/// Only WebSocket URLs.
+/// From a KiwiSDR's adapter to the page: opened, a JSON message, a
+/// binary frame.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Out {
+    Open,
+    Text(String),
+    Binary(Vec<u8>),
+}
+
+/// Only WebSocket URLs, and KiwiSDRs (`kiwi://`).
 pub fn check_url(url: &str) -> Result<(), String> {
     let lower = url.to_ascii_lowercase();
-    if lower.starts_with("ws://") || lower.starts_with("wss://") {
+    if lower.starts_with("ws://") || lower.starts_with("wss://") || lower.starts_with("kiwi://") {
         Ok(())
     } else {
-        Err(format!("not a ws:// or wss:// address: {url}"))
+        Err(format!("not a ws://, wss:// or kiwi:// address: {url}"))
     }
+}
+
+#[tauri::command]
+pub fn ws_page(token: String, sockets: State<'_, Sockets>) {
+    sockets.page(&token);
 }
 
 #[tauri::command]
 pub fn ws_open(
     url: String,
+    token: String,
     events: Channel<InvokeResponseBody>,
     sockets: State<'_, Sockets>,
 ) -> Result<u32, String> {
     check_url(&url)?;
     let inner = sockets.0.clone();
-    let id = inner.next.fetch_add(1, Ordering::Relaxed);
-    let (tx, rx) = mpsc::unbounded_channel();
-    inner.open.lock().unwrap().insert(id, tx);
+    let rx = {
+        // the page check and the insert under one lock: no new page between
+        let page = inner.page.lock().unwrap();
+        if *page != token {
+            return Err("the page is gone".into());
+        }
+        let (tx, rx) = mpsc::unbounded_channel();
+        let id = inner.next.fetch_add(1, Ordering::Relaxed);
+        inner.open.lock().unwrap().insert(id, (token, tx));
+        (id, rx)
+    };
+    let (id, rx) = rx;
     tauri::async_runtime::spawn(async move {
-        let (code, reason, opened) = run(&url, &events, rx).await;
+        let (code, reason, opened) = if url.to_ascii_lowercase().starts_with("kiwi://") {
+            kiwi_bridge(&url, &events, rx).await
+        } else {
+            run(&url, &events, rx).await
+        };
         inner.open.lock().unwrap().remove(&id);
         let _ = events.send(json(&Event::Close {
             code,
@@ -98,18 +138,61 @@ pub fn ws_open(
     Ok(id)
 }
 
+impl Sockets {
+    /// A page announces itself: the other pages' sockets end (their tasks
+    /// see their command channel end).
+    pub fn page(&self, token: &str) {
+        let mut page = self.0.page.lock().unwrap();
+        *page = token.to_string();
+        self.0.open.lock().unwrap().retain(|_, (t, _)| t == token);
+    }
+}
+
 #[tauri::command]
 pub fn ws_send(id: u32, text: String, sockets: State<'_, Sockets>) {
-    if let Some(tx) = sockets.0.open.lock().unwrap().get(&id) {
+    if let Some((_, tx)) = sockets.0.open.lock().unwrap().get(&id) {
         let _ = tx.send(Cmd::Text(text));
     }
 }
 
 #[tauri::command]
 pub fn ws_close(id: u32, code: Option<u16>, reason: Option<String>, sockets: State<'_, Sockets>) {
-    if let Some(tx) = sockets.0.open.lock().unwrap().get(&id) {
+    if let Some((_, tx)) = sockets.0.open.lock().unwrap().get(&id) {
         let _ = tx.send(Cmd::Close(code.unwrap_or(1000), reason.unwrap_or_default()));
     }
+}
+
+/// A KiwiSDR through its adapter, its output passed to the page.
+async fn kiwi_bridge(
+    url: &str,
+    events: &Channel<InvokeResponseBody>,
+    cmds: mpsc::UnboundedReceiver<Cmd>,
+) -> (u16, String, bool) {
+    let (tx, mut out) = mpsc::unbounded_channel();
+    let forward = async {
+        while let Some(o) = out.recv().await {
+            let body = match o {
+                Out::Open => json(&Event::Open),
+                Out::Text(t) => json(&Event::Text { data: &t }),
+                Out::Binary(b) => InvokeResponseBody::Raw(b),
+            };
+            if events.send(body).is_err() {
+                break;
+            }
+        }
+    };
+    let (end, ()) = tokio::join!(
+        async move {
+            let end = crate::kiwi::run(url, &tx, cmds).await;
+            if std::env::var("WEB888_DEBUG").is_ok_and(|v| v.contains("kiwi")) {
+                eprintln!("kiwi: {url} ended: {end:?}");
+            }
+            drop(tx);
+            end
+        },
+        forward
+    );
+    end
 }
 
 /// One connection, to its end: the close code and reason, and whether it
@@ -177,9 +260,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_new_page_ends_the_old_ones_sockets() {
+        let s = Sockets::default();
+        s.page("one");
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        s.0.open.lock().unwrap().insert(0, ("one".into(), tx));
+        s.page("two");
+        assert!(s.0.open.lock().unwrap().is_empty());
+        // the task sees its commands end
+        assert!(rx.try_recv().is_err() && rx.is_closed());
+    }
+
+    #[test]
     fn only_websocket_urls() {
         assert!(check_url("ws://receiver.example.org:8073/ws").is_ok());
         assert!(check_url("WSS://receiver.example.org/ws").is_ok());
+        assert!(check_url("kiwi://kiwi.example.org:8073").is_ok());
         for bad in [
             "http://receiver.example.org/",
             "file:///etc/passwd",

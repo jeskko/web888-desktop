@@ -5,6 +5,11 @@
 
 import { Channel, invoke } from "@tauri-apps/api/core";
 
+/** This page, to the app: its sockets end when another page announces
+ * itself (a reload), as a browser's do when it leaves a page. */
+const PAGE = crypto.randomUUID();
+const announced = invoke("ws_page", { token: PAGE });
+
 type Ev = { type: "open" } | { type: "text"; data: string } | { type: "close"; code: number; reason: string; opened: boolean };
 
 export class NativeSocket extends EventTarget {
@@ -37,7 +42,7 @@ export class NativeSocket extends EventTarget {
     this.url = String(url);
     const ch = new Channel<Ev | ArrayBuffer>();
     ch.onmessage = (m) => this.event(m);
-    this.id = invoke<number>("ws_open", { url: this.url, events: ch });
+    this.id = announced.then(() => invoke<number>("ws_open", { url: this.url, token: PAGE, events: ch }));
     this.id.catch((err) => {
       // a bad address: fail as a browser does, asynchronously
       this.readyState = 3;

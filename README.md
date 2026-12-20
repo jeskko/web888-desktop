@@ -9,6 +9,18 @@ window of its own, doing natively what a browser can't:
   view, so plain `ws://` receivers (units on a LAN, and later
   KiwiSDRs) work as well as `wss://` ones, and no receiver has to list
   the app in its `[web] allowed_origins`.
+* **KiwiSDRs.** A receiver typed as `kiwi://HOST[:PORT]` (port 8073
+  by default) is a KiwiSDR, opened through an adapter
+  (`src-tauri/src/kiwi.rs`) that speaks web888's protocol to the page:
+  its IQ (about 12 kS/s, ±5 kHz) with times from its GPS stamps, less
+  the stamps' usual lateness (1.40 ms, calibrated on RWM; the receiver's
+  delay field takes what is left), and audio demodulated from the IQ.
+  Frames whose GPS solution is older than 10 s go without a time (the
+  status says "GPS stale"), so the engine leaves them out.
+  Courtesy to the Kiwis' owners: the session shows as `web888-TDoA` in
+  their user list, uses one channel, and connects to a host at most once
+  every 20 s; a full Kiwi or one that refuses ends the session as busy.
+  Only use Kiwis whose owners allow TDoA.
 * **The engine natively.** The server's TDoA engine (`web888-tdoa`)
   runs as compiled code instead of WebAssembly, with the same settings
   and output.
@@ -53,6 +65,11 @@ WEB888_SMOKE_CONF='{"hz":7200000,"mode":"am","windowS":10,"receivers":[
   {"id":"b","addr":"https://rx-b.example.org","pos":"FN43bb","on":true}]}' \
 WEB888_SMOKE_SECS=40 xvfb-run -a ./target/debug/web888-desktop
 ```
+
+### Debugging
+
+`WEB888_DEBUG=kiwi` prints the KiwiSDR sessions' steps on stderr (connects,
+the Kiwi's messages, how each ended).
 
 ## Licence
 

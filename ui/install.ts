@@ -15,4 +15,5 @@ class AppWorker {
   }
 }
 
-Object.assign(globalThis, { WebSocket: NativeSocket, Worker: AppWorker });
+// web888Native: the page offers what only the app can reach (KiwiSDRs)
+Object.assign(globalThis, { WebSocket: NativeSocket, Worker: AppWorker, web888Native: true });
