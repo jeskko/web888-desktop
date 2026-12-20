@@ -28,7 +28,8 @@ pub fn on_load(w: &Webview) {
         .and_then(|s| s.parse().ok())
         .unwrap_or(40);
     let conf = serde_json::to_string(&conf).unwrap_or_default();
-    let click = serde_json::to_string(&std::env::var("WEB888_SMOKE_CLICK").unwrap_or_default()).unwrap_or_default();
+    let click = serde_json::to_string(&std::env::var("WEB888_SMOKE_CLICK").unwrap_or_default())
+        .unwrap_or_default();
     let js = format!(
         r#"(() => {{
   if (!sessionStorage.getItem("smoke")) {{
