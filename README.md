@@ -32,6 +32,22 @@ app swaps in its own WebSocket and engine worker before the page loads
 Built with [Tauri 2](https://tauri.app): Rust, and the system's web
 view (WebKitGTK on Linux, WebView2 on Windows, WKWebView on macOS).
 
+## Downloads
+
+Every CI run builds installers, kept with the run (Actions → the run →
+Artifacts): a `.deb` for Linux, an NSIS installer for Windows and a
+universal `.dmg` for macOS (Intel and Apple silicon). They are not
+signed yet:
+
+* **Windows:** SmartScreen warns about an unknown publisher: *More
+  info* → *Run anyway*. The installer fetches WebView2 if the system
+  has none (Windows 10 and 11 normally do).
+* **macOS** (11 or newer): the app has only an ad-hoc signature, so on
+  first open macOS refuses it; right-click the app → *Open*, or remove
+  the download's quarantine: `xattr -cr "/Applications/web888 desktop.app"`.
+* **Linux:** `sudo apt install ./web888-desktop_*.deb` (needs
+  WebKitGTK 4.1: Debian 12, Ubuntu 22.04 or newer).
+
 ## Building
 
 The app builds against a checkout of web888-ng next to this one, at
