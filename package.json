@@ -1,0 +1,23 @@
+{
+  "name": "web888-desktop",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Desktop companion for web888 receivers",
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "scripts": {
+    "build:ui": "node build.mjs",
+    "check": "tsc --noEmit",
+    "test": "node --test \"test/*.test.ts\"",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.13.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1",
+    "@types/node": "^26.6.5",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2"
+  }
+}

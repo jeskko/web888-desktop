@@ -1,0 +1,24 @@
+[workspace]
+members = ["src-tauri"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/jeskko/web888-desktop"
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+
+# the engine optimized in debug builds too (unoptimized it's slower than
+# the browser's WebAssembly)
+[profile.dev.package.web888-tdoa]
+opt-level = 3
+[profile.dev.package.web888-fft]
+opt-level = 3
+[profile.dev.package.rustfft]
+opt-level = 3
+[profile.dev.package.num-complex]
+opt-level = 3

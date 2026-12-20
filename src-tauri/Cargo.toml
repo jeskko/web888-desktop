@@ -1,0 +1,29 @@
+[package]
+name = "web888-desktop"
+description = "Desktop companion for web888 receivers: TDoA and more"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+name = "web888_desktop_lib"
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+num-complex = "0.4"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
+# TLS for wss:// (tungstenite leaves the crypto provider to the app)
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+# the server's engine, from a checkout of web888-ng next to this repo
+# (server.rev names the commit)
+web888-tdoa = { path = "../../server/crates/tdoa" }
+web888-tdoa-wasm = { path = "../../server/crates/tdoa-wasm" }

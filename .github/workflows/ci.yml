@@ -1,0 +1,62 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: desktop
+      # web888-ng (the page and the engine) next to it, at the pinned commit
+      - id: rev
+        run: echo "rev=$(cat desktop/server.rev)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: jeskko/web888-ng
+          ref: ${{ steps.rev.outputs.rev }}
+          path: server
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libsoup-3.0-dev libayatana-appindicator3-dev
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - run: pnpm install --frozen-lockfile
+        working-directory: server/ui
+      - run: pnpm install --frozen-lockfile
+        working-directory: desktop
+      - run: pnpm check
+        working-directory: desktop
+      - run: pnpm build:ui
+        working-directory: desktop
+      - run: test -s dist/tdoa.js && test -s dist/i18n/index.json && test -s dist/map/countries-50m.json
+        working-directory: desktop
+      - run: cargo fmt --all --check
+        working-directory: desktop
+      - run: cargo clippy --all-targets -- -D warnings
+        working-directory: desktop
+      - run: cargo test
+        working-directory: desktop
+      - run: pnpm tauri build --bundles deb
+        working-directory: desktop
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web888-desktop-linux-deb
+          path: desktop/target/release/bundle/deb/*.deb
