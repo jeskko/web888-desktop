@@ -82,6 +82,9 @@ WEB888_SMOKE_CONF='{"hz":7200000,"mode":"am","windowS":10,"receivers":[
 WEB888_SMOKE_SECS=40 xvfb-run -a ./target/debug/web888-desktop
 ```
 
+`WEB888_SMOKE_CLICK="Calibrate on RWM"` presses that button 3 s in; the
+calibration panel's text is printed too.
+
 ### Debugging
 
 `WEB888_DEBUG=kiwi` prints the KiwiSDR sessions' steps on stderr (connects,

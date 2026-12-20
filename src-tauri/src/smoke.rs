@@ -3,7 +3,9 @@
 //! with `WEB888_SMOKE_CONF` (the TDoA page's settings as JSON, its
 //! localStorage `web888.tdoa`) the page starts with those settings, and
 //! every 5 s for `WEB888_SMOKE_SECS` (default 40) its receivers' status,
-//! the engine's note and the pairs' peaks are printed; then the app exits.
+//! the engine's note, the pairs' peaks and the calibration panel are
+//! printed; then the app exits. `WEB888_SMOKE_CLICK`: the text of a
+//! button to press once, 3 s after the start (e.g. "Calibrate on RWM").
 //! Run it under `xvfb-run` for no window.
 
 use tauri::{AppHandle, Webview};
@@ -26,6 +28,7 @@ pub fn on_load(w: &Webview) {
         .and_then(|s| s.parse().ok())
         .unwrap_or(40);
     let conf = serde_json::to_string(&conf).unwrap_or_default();
+    let click = serde_json::to_string(&std::env::var("WEB888_SMOKE_CLICK").unwrap_or_default()).unwrap_or_default();
     let js = format!(
         r#"(() => {{
   if (!sessionStorage.getItem("smoke")) {{
@@ -41,8 +44,11 @@ pub fn on_load(w: &Webview) {
     [...document.querySelectorAll(".tdoa-rx tbody tr")].map((r) => r.textContent.replace(/\s+/g, " ").trim().slice(0, 120)).filter(Boolean).join(" | "),
     (document.querySelector(".tdoa-results p.warn")?.textContent ?? "") + (document.querySelector(".tdoa-results p.dim")?.textContent ?? "").slice(0, 160),
     [...document.querySelectorAll(".tdoa-pair > div:first-child")].map((d) => d.textContent).join(" / "),
+    (document.querySelector(".tdoa-cal")?.innerText ?? "").split("\n").filter((l) => !l.startsWith("Offset:")).join("\n  "),
     errors.length ? "errors: " + errors.join("; ") : "",
   ].filter(Boolean).join("\n  ");
+  const click = {click};
+  if (click) setTimeout(() => [...document.querySelectorAll("button")].find((b) => b.textContent.includes(click))?.click(), 3000);
   let k = 0;
   const tick = () => {{
     k++;
