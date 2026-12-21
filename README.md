@@ -94,3 +94,5 @@ the Kiwi's messages, how each ended).
 ## Licence
 
 GPL-3.0-or-later (`COPYING`): the app links web888-ng's GPL crates.
+On Linux and macOS it also links hfcast's VOACAP port (Apache-2.0,
+`NOTICE-hfcast.md`) for the calibration's sky-wave modes.

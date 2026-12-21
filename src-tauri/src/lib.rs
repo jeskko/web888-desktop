@@ -6,6 +6,7 @@
 
 pub mod engine;
 mod kiwi;
+mod sky;
 mod smoke;
 pub mod ws;
 
@@ -28,6 +29,7 @@ pub fn run() {
             ws::ws_send,
             ws::ws_close,
             engine::tdoa_run,
+            sky::sky_modes,
             smoke::smoke_report
         ])
         .run(tauri::generate_context!())

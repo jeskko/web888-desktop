@@ -27,3 +27,8 @@ futures-util = { version = "0.3", default-features = false, features = ["sink", 
 # (server.rev names the commit)
 web888-tdoa = { path = "../../server/crates/tdoa" }
 web888-tdoa-wasm = { path = "../../server/crates/tdoa-wasm" }
+
+# the calibration's sky-wave modes (VOACAP from hfcast, which doesn't
+# build on Windows); NOTICE-hfcast.md
+[target.'cfg(unix)'.dependencies]
+web888-prop = { path = "../../server/crates/prop" }

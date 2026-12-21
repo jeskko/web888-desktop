@@ -4,6 +4,8 @@
 
 import { NativeSocket } from "./native-socket.ts";
 import { NativeWorker } from "./native-engine.ts";
+import { invoke } from "@tauri-apps/api/core";
+import type { SkyMode } from "../../server/ui/src/tdoa/core.ts";
 
 const BrowserWorker = globalThis.Worker;
 
@@ -15,5 +17,9 @@ class AppWorker {
   }
 }
 
+/** The calibration's sky-wave modes, computed here (src-tauri/src/sky.rs;
+ * an error on Windows, and the page goes without). */
+const web888SkyModes = (from: [number, number], to: [number, number], mhz: number, t: number): Promise<SkyMode[][]> => invoke("sky_modes", { from, to, mhz, t });
+
 // web888Native: the page offers what only the app can reach (KiwiSDRs)
-Object.assign(globalThis, { WebSocket: NativeSocket, Worker: AppWorker, web888Native: true });
+Object.assign(globalThis, { WebSocket: NativeSocket, Worker: AppWorker, web888Native: true, web888SkyModes });
