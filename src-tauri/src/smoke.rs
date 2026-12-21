@@ -4,8 +4,10 @@
 //! localStorage `web888.tdoa`) the page starts with those settings, and
 //! every 5 s for `WEB888_SMOKE_SECS` (default 40) its receivers' status,
 //! the engine's note, the pairs' peaks and the calibration panel are
-//! printed; then the app exits. `WEB888_SMOKE_CLICK`: the text of a
-//! button to press once, 3 s after the start (e.g. "Calibrate on RWM").
+//! printed; then the app exits. `WEB888_SMOKE_CLICK`: steps 1 s apart
+//! from 3 s after the start, separated by `|`: `=VALUE` chooses that
+//! option in the select holding it, other text presses the button with
+//! that text (e.g. `=wwv:10000|Calibrate on`).
 //! Run it under `xvfb-run` for no window.
 
 use tauri::{AppHandle, Webview};
@@ -49,7 +51,14 @@ pub fn on_load(w: &Webview) {
     errors.length ? "errors: " + errors.join("; ") : "",
   ].filter(Boolean).join("\n  ");
   const click = {click};
-  if (click) setTimeout(() => [...document.querySelectorAll("button")].find((b) => b.textContent.includes(click))?.click(), 3000);
+  // steps 1 s apart from 3 s in: "=VALUE" chooses that option in the
+  // select holding it, anything else presses the button with that text
+  click.split("|").filter(Boolean).forEach((step, i) => setTimeout(() => {{
+    if (step.startsWith("=")) {{
+      const sel = [...document.querySelectorAll("select")].find((x) => [...x.options].some((o) => o.value === step.slice(1)));
+      if (sel) {{ sel.value = step.slice(1); sel.dispatchEvent(new Event("change", {{ bubbles: true }})); }}
+    }} else [...document.querySelectorAll("button")].find((b) => b.textContent.includes(step))?.click();
+  }}, 3000 + 1000 * i));
   let k = 0;
   const tick = () => {{
     k++;
