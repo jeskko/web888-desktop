@@ -22,7 +22,8 @@ app, and what a browser can't do.
 * **Menus** for reloading, zoom, copying a link to what is tuned, and
   opening the same in the browser. The app is in English, Finnish,
   Swedish and German, as the receiver's page is set.
-* **An MCP endpoint**, off by default, for AI programs (below).
+* **An MCP endpoint**, off by default, for AI programs (below), which can
+  also listen, decode and record in the background, with no window.
 
 And the **TDoA page** (locating a transmitter from the time differences
 between GPS-timed receivers), which gains the most:
@@ -75,9 +76,11 @@ claude mcp add --transport http web888 http://127.0.0.1:18889/mcp --header "Auth
 | `find_signals`, `get_waterfall` | the strongest signals in view; the waterfall as a picture |
 | `set_decoder`, `get_decodes` | the page's decoders on and off, and their text |
 | `record_audio` | a WAV file of what is heard, to the Downloads folder |
+| `start_background`, `list_background`, `stop_background` | sessions without a window (below) |
 
 They act in the receiver's window (opened if it isn't), where you see
-it, with your login there. There are no tools for the admin pages.
+it, or in a background session, with your login there. There are no
+tools for the admin pages.
 What stations send and spots say is other people's text: treat what a
 program does with it accordingly.
 
@@ -86,6 +89,43 @@ and refuses requests from web pages. *New token* shuts the programs with
 the old one out. Another port: `"port"` in `mcp.json` in the app's
 configuration folder (Linux: `~/.config/io.github.jeskko.web888desktop`),
 read when the app starts.
+
+### In the background
+
+`start_background` gives a program a session of its own at a receiver: a
+dial, decoders and recordings without a window and without sound, while
+you use the app, or don't. The other tools act in it when they are given
+its name (`"session": "bg1"`). So a program can, say, decode FT8 on one
+band for an hour and come back for what was heard, or record a broadcast.
+
+* **Decoders:** FT8, FT4, WSPR, JS8, CW, RTTY (with NAVTEX and DSC) and
+  PSK, web888-ng's own, as compiled code. The rest are in the windows
+  only.
+* **Receivers have few channels**, and each session takes one. So a
+  session ends by itself (after an hour unless told otherwise, 24 hours
+  at most), there are four at most, and the receiver's own limits (time,
+  idling, a kick) end it for good. A connection that breaks is made again.
+  One that is over keeps its decodes until it is stopped or the app ends.
+* **You see them** on the start page, each with a *Stop* button. While one
+  runs, the app goes on after its last window is closed; starting the app
+  again shows the start page. *Keep the app running when its windows are
+  closed* does the same at all times, so that programs always find it.
+* **Recordings** may be up to 6 hours.
+
+Without a desktop (over SSH, on a headless computer, from a service):
+
+```sh
+web888-desktop --background
+```
+
+is the MCP endpoint alone, with background sessions only: no windows and
+no display needed (on Linux WebKitGTK still has to be installed). It uses the
+app's list of receivers and logins and the token in its `mcp.json`,
+whatever the switch says, and ends with Ctrl+C or SIGTERM. Receivers are
+added in the app; the list is `receivers.json` in the same folder. The
+two use the same port, so one of them at a time. On Windows the installed
+app has no console: `--background` prints nothing there, and is ended in
+the Task Manager.
 
 ## Downloads
 
@@ -132,7 +172,7 @@ cargo test && pnpm check && pnpm test
 cargo build            # the tests below run the debug build
 xvfb-run -a -s "-screen 0 1600x1100x24" node test/smoke.mjs
 WEB888D=../server/target/release/web888d \
-  xvfb-run -a -s "-screen 0 1600x1100x24" node test/app.mjs [listen|owner|links|mcp]
+  xvfb-run -a -s "-screen 0 1600x1100x24" node test/app.mjs [listen|owner|links|mcp|background|alone]
 ```
 
 `test/smoke.mjs` checks that the app starts and that the system's web

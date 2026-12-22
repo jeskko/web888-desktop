@@ -3728,6 +3728,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "tauri-plugin-single-instance"
+version = "2.5.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "726b6da0dd5bd1344f84f4108a622c07d01923baacb5c803a605189672c5352f"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tauri",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "windows-sys 0.61.2",
+ "zbus",
+]
+
+[[package]]
 name = "tauri-runtime"
 version = "2.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3943,6 +3959,7 @@ dependencies = [
  "libc",
  "mio",
  "pin-project-lite",
+ "signal-hook-registry",
  "socket2",
  "tokio-macros",
  "windows-link 0.101.0",
@@ -4457,14 +4474,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "web888-clock"
+version = "0.23.1"
+
+[[package]]
+name = "web888-cw"
+version = "0.23.1"
+dependencies = [
+ "num-complex",
+ "rustfft",
+]
+
+[[package]]
 name = "web888-desktop"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
+ "dirs",
  "futures-util",
  "http-body-util",
  "hyper",
  "hyper-util",
  "num-complex",
+ "png",
  "reqwest",
  "ring",
  "rmcp",
@@ -4475,12 +4507,28 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-opener",
+ "tauri-plugin-single-instance",
  "tokio",
  "tokio-tungstenite",
+ "web888-cw",
+ "web888-digi-wasm",
+ "web888-fsk",
+ "web888-ftx",
+ "web888-js8",
  "web888-prop",
+ "web888-psk",
  "web888-tdoa",
  "web888-tdoa-wasm",
  "webpki-roots 1.0.12",
+]
+
+[[package]]
+name = "web888-digi-wasm"
+version = "0.23.1"
+dependencies = [
+ "web888-clock",
+ "web888-ftx",
+ "web888-wspr",
 ]
 
 [[package]]
@@ -4492,12 +4540,49 @@ dependencies = [
 ]
 
 [[package]]
+name = "web888-fsk"
+version = "0.23.1"
+dependencies = [
+ "num-complex",
+ "rustfft",
+ "web888-cw",
+]
+
+[[package]]
+name = "web888-ftx"
+version = "0.23.1"
+dependencies = [
+ "num-complex",
+ "rustfft",
+ "web888-clock",
+ "web888-fft",
+]
+
+[[package]]
+name = "web888-js8"
+version = "0.23.1"
+dependencies = [
+ "num-complex",
+ "rustfft",
+ "web888-ftx",
+]
+
+[[package]]
 name = "web888-prop"
 version = "0.23.1"
 dependencies = [
  "hfcast",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "web888-psk"
+version = "0.23.1"
+dependencies = [
+ "num-complex",
+ "rustfft",
+ "web888-cw",
 ]
 
 [[package]]
@@ -4514,6 +4599,15 @@ version = "0.23.1"
 dependencies = [
  "num-complex",
  "web888-tdoa",
+]
+
+[[package]]
+name = "web888-wspr"
+version = "0.23.1"
+dependencies = [
+ "num-complex",
+ "web888-clock",
+ "web888-fft",
 ]
 
 [[package]]

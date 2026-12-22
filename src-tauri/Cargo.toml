@@ -18,7 +18,7 @@ tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 num-complex = "0.4"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "signal"] }
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
 # TLS for wss:// (tungstenite leaves the crypto provider to the app)
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
@@ -29,18 +29,34 @@ ring = "0.17"
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "gzip"] }
 # links in the system's browser, a saved file in its folder
 tauri-plugin-opener = "2"
+# started again: the app that runs shows its start page
+tauri-plugin-single-instance = "2"
 # the MCP endpoint (mcp.rs): the protocol from its own SDK, over HTTP here
 rmcp = { version = "3.16", default-features = false, features = ["server", "macros", "transport-streamable-http-server"] }
 hyper = { version = "1", features = ["server", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio", "service"] }
 http-body-util = "0.1"
+png = "0.18"
+base64 = "0.23"
+# the user's folders, as Tauri finds them (the background mode has no Tauri)
+dirs = "7"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 # the server's engine, from a checkout of web888-ng next to this repo
 # (server.rev names the commit)
 web888-tdoa = { path = "../../server/crates/tdoa" }
 web888-tdoa-wasm = { path = "../../server/crates/tdoa-wasm" }
+# the background sessions' decoders (bg/decode.rs)
+web888-digi-wasm = { path = "../../server/crates/digi-wasm" }
+web888-js8 = { path = "../../server/crates/js8" }
+web888-cw = { path = "../../server/crates/cw" }
+web888-fsk = { path = "../../server/crates/fsk" }
+web888-psk = { path = "../../server/crates/psk" }
 
 # the calibration's sky-wave modes (VOACAP from hfcast, which doesn't
 # build on Windows); NOTICE-hfcast.md
 [target.'cfg(unix)'.dependencies]
 web888-prop = { path = "../../server/crates/prop" }
+
+# the tests make signals with it
+[dev-dependencies]
+web888-ftx = { path = "../../server/crates/ftx" }

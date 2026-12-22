@@ -3,19 +3,21 @@
 // passwords. What a listener and an owner do in a browser, done here:
 // opening by address, listening, every panel and decoder, recordings and
 // pictures to the Downloads folder, login, the admin pages, a certificate
-// of the receiver's own, several windows, links; and the MCP endpoint.
+// of the receiver's own, several windows, links; the MCP endpoint, and its
+// background sessions with the app's windows closed and with no app at all.
 //
 //   WEB888D=../server/target/release/web888d xvfb-run -a -s "-screen 0 1600x1100x24" node test/app.mjs [PART]
 //
-// PART: listen, owner, links or mcp (default all, one after another; they may
-// run at the same time). SHOTS=DIR keeps screenshots (ImageMagick).
+// PART: listen, owner, links, mcp, background or alone (default all, one
+// after another; they may run at the same time). SHOTS=DIR keeps screenshots (ImageMagick).
 // CLAUDE=PATH: Claude Code connects to the MCP endpoint too.
 import { execFileSync, spawn } from "node:child_process";
-import { mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { App, sleep } from "./drive.mjs";
+import { client } from "./mcp.mjs";
 import { CENTRE, RATE, scene } from "./scene.mjs";
 
 const WEB888D = process.env.WEB888D ?? "../server/target/release/web888d";
@@ -67,7 +69,7 @@ function check(what, ok, more = "") {
   console.log(`${ok ? "ok  " : "FAIL"} ${what}${more === "" ? "" : `: ${more}`}`);
 }
 
-const shot = (name) => process.env.SHOTS && execFileSync("import", ["-window", "root", join(process.env.SHOTS, `${name}.png`)]);
+const shot = (name) => process.env.SHOTS && process.env.DISPLAY && execFileSync("import", ["-window", "root", join(process.env.SHOTS, `${name}.png`)]);
 
 /** Opens a receiver from the start page by what the user types. */
 async function openRx(app, address, window) {
@@ -213,7 +215,9 @@ async function links(app) {
   shot("certificate");
   await app.press("start", "Trust this certificate");
   await app.until("rx-1", `!!document.querySelector("button.start")`);
-  check("the trusted certificate is taken", (await app.js("rx-1", `document.querySelector("footer").innerText`)).includes("open"));
+  // (the page is there before its connection is)
+  const foot = () => app.js("rx-1", `document.querySelector("footer").innerText`);
+  check("the trusted certificate is taken", await so(async () => (await foot()).includes("open")));
   await app.until("start", `!!document.querySelector(".dot.up")`);
   await sleep(300);
   const row = await app.js("start", `document.querySelector(".start-list li").innerText.replace(/\\s+/g, " ")`);
@@ -222,14 +226,14 @@ async function links(app) {
   await app.menu("again", "rx-1");
   await app.until("rx-1-2", `!!document.querySelector("button.start")`);
   const sessions = async () => (await fetch(`http://127.0.0.1:${port}/api/status`).then((r) => r.json())).sessions;
-  check("another window: another session", (await sessions()) === 2, await sessions());
+  check("another window: another session", await so(async () => (await sessions()) === 2), await sessions());
   await app.menu("reload", "rx-1");
   await sleep(1500);
   await app.until("rx-1", `!!document.querySelector("button.start")`);
   check("a reload ends the page's own session only", (await sessions()) === 2, await sessions());
   await app.menu("close", "rx-1-2");
   await sleep(1000);
-  check("a closed window's session ends", (await sessions()) === 1, `${await sessions()}, ${await app.windows()}`);
+  check("a closed window's session ends", await so(async () => (await sessions()) === 1), `${await sessions()}, ${await app.windows()}`);
 
   await app.js("rx-1", `(document.body.insertAdjacentHTML("beforeend", '<a id="x1" target="_blank" href="https://example.org/a">x</a><a id="x2" href="https://example.org/b">y</a><a id="x3" target="_blank" href="file:///etc/passwd">z</a>'), ["x1", "x2", "x3"].forEach((i) => document.getElementById(i).click()), 1)`);
   await app.menu("browser", "rx-1");
@@ -279,39 +283,7 @@ async function mcp(app) {
   let { token } = JSON.parse(await readFile(conf, "utf8"));
   check("its settings are the user's only", ((await stat(conf)).mode & 0o777) === 0o600);
 
-  let n = 0;
-  /** One request in a protocol revision: the newest needs no handshake. */
-  const rpc = async (method, params = {}, { version = "2026-07-28", key = token, headers = {} } = {}) => {
-    const now = version === "2026-07-28";
-    const meta = { "io.modelcontextprotocol/protocolVersion": version, "io.modelcontextprotocol/clientCapabilities": {}, "io.modelcontextprotocol/clientInfo": { name: "test", version: "1" } };
-    const r = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", Authorization: `Bearer ${key}`, "MCP-Protocol-Version": version, ...(now ? { "Mcp-Method": method, ...(params.name ? { "Mcp-Name": params.name } : {}) } : {}), ...headers },
-      body: JSON.stringify({ jsonrpc: "2.0", id: ++n, method, params: now ? { ...params, _meta: meta } : params }),
-    });
-    const text = await r.text();
-    const data = /^data: (\{.*)$/m.exec(text)?.[1] ?? text;
-    let body;
-    try {
-      body = JSON.parse(data);
-    } catch {
-      body = text;
-    }
-    return { status: r.status, body };
-  };
-  const call = async (name, args = {}, how) => {
-    const { status, body } = await rpc("tools/call", { name, arguments: args }, how);
-    const c = body?.result?.content?.[0];
-    if (!c) return { failed: true, value: `${status} ${JSON.stringify(body).slice(0, 200)}` };
-    if (c.type === "image") return { failed: false, image: Buffer.from(c.data, "base64") };
-    let value = c.text;
-    try {
-      value = JSON.parse(c.text);
-    } catch {
-      // an error's words
-    }
-    return { failed: !!body.result.isError, value };
-  };
+  const { rpc, call } = client(url, () => token);
 
   check("no token: refused", (await rpc("tools/list", {}, { key: "wrong" })).status === 401);
   check("a web page: refused", (await rpc("tools/list", {}, { headers: { Origin: `http://127.0.0.1:${app.mcpPort}` } })).status === 403);
@@ -320,8 +292,8 @@ async function mcp(app) {
   const init = await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "old", version: "1" } }, { version: "2025-06-18" });
   check("the older revisions' handshake", init.body.result?.protocolVersion === "2025-06-18" && init.body.result.serverInfo.name === "web888-desktop", JSON.stringify(init.body.result?.serverInfo));
   const tools = (await rpc("tools/list")).body.result.tools;
-  check("the tools", tools.length === 12 && tools.every((x) => x.description && x.inputSchema), tools.map((x) => x.name).join(" "));
-  check("... for older clients too", (await rpc("tools/list", {}, { version: "2025-06-18" })).body.result?.tools.length === 12);
+  check("the tools", tools.length === 15 && tools.every((x) => x.description && x.inputSchema), tools.map((x) => x.name).join(" "));
+  check("... for older clients too", (await rpc("tools/list", {}, { version: "2025-06-18" })).body.result?.tools.length === 15);
 
   const list = await call("list_receivers");
   check("list_receivers", list.value[0]?.answers === true && list.value[0].window_open === false, JSON.stringify(list.value));
@@ -394,18 +366,146 @@ async function mcp(app) {
   check("off again: nothing answers", (await fetch(url, { method: "POST" }).catch(() => null)) === null);
 }
 
-const parts = { listen, owner, links, mcp };
+const sessionsAt = async (port) => (await fetch(`http://127.0.0.1:${port}/api/status`).then((r) => r.json())).sessions;
+
+/** Waits until it is so (checked twice a second). */
+async function so(f, ms = 10000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    const v = await f();
+    if (v || Date.now() > end) return v;
+    await sleep(500);
+  }
+}
+
+/** The app with a background session: its start page, and its windows
+ * closed. */
+async function background(app) {
+  const port = await receiver(false);
+  await openRx(app, `http://127.0.0.1:${port}`);
+  await app.until("start", `document.querySelectorAll(".start-list li").length === 1`);
+  await app.menu("close", "rx-1");
+  await app.until("start", `!!document.querySelector(".start-mcp input")`);
+  await app.js("start", `(document.querySelector(".start-mcp input").click(), 1)`);
+  await app.until("start", `!!document.querySelector(".start-mcp code")`);
+  const { token } = JSON.parse(await readFile(join(app.conf, "mcp.json"), "utf8"));
+  const { call } = client(`http://127.0.0.1:${app.mcpPort}/mcp`, () => token);
+  await so(async () => (await sessionsAt(port)) === 0);
+
+  const st = await call("start_background", { khz: 7018, decoders: ["cw"], minutes: 5 });
+  check("a background session beside the app", st.value.session === "bg1" && st.value.status === "receiving", JSON.stringify(st.value));
+  check("... opens no window", (await app.windows()).join() === "start", await app.windows());
+  const row = await app.until("start", `document.querySelector(".start-bg li")?.innerText.replace(/\\s+/g, " ")`);
+  check("the start page shows it", /bg1 · 7018 kHz USB · cw · 5 min left/.test(row), row);
+  shot("start-bg");
+  await call("start_background", { khz: 7050, minutes: 5 });
+  await app.until("start", `document.querySelectorAll(".start-bg li").length === 2`);
+  await app.js("start", `(document.querySelectorAll(".start-bg button")[1].click(), 1)`);
+  check("... and stops one", await so(async () => (await sessionsAt(port)) === 1 && (await call("list_background")).value.length === 1), JSON.stringify((await call("list_background")).value.length));
+
+  await app.menu("close", "start");
+  await sleep(2000);
+  check("its windows closed, it goes on", app.gone === undefined && (await app.windows()).length === 0 && (await call("get_state", { session: "bg1" })).value.status === "receiving", String(app.gone));
+  const w = await call("tune", { khz: 7020 });
+  check("... and opens one when a tool needs it", w.value.khz === 7020 && (await app.windows()).join() === "rx-1", JSON.stringify(w.value));
+  await call("stop_background", { session: "bg1" });
+  await app.menu("close", "rx-1");
+  check("with nothing to do and no windows it ends", await so(() => app.gone !== undefined), String(app.gone));
+}
+
+/** `--background`: the endpoint alone, without a display. */
+async function alone() {
+  const port = await receiver(false);
+  const home = await mkdtemp(join(tmpdir(), "web888-alone-"));
+  cleanup.push(() => rm(home, { recursive: true, force: true }));
+  const conf = join(home, "config/io.github.jeskko.web888desktop");
+  const downloads = join(home, "Downloads");
+  await mkdir(conf, { recursive: true });
+  await mkdir(downloads);
+  await writeFile(join(home, "config/user-dirs.dirs"), 'XDG_DOWNLOAD_DIR="$HOME/Downloads"\n');
+  const at = await freePort();
+  await writeFile(join(conf, "mcp.json"), JSON.stringify({ port: at }));
+  const run = () => {
+    const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, "config") };
+    for (const k of ["DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS"]) delete env[k];
+    const child = spawn(process.env.WEB888_APP ?? "target/debug/web888-desktop", ["--background"], { env, stdio: ["ignore", "ignore", "pipe"] });
+    process.on("exit", () => child.kill());
+    const p = { child, said: "", over: new Promise((r) => child.on("exit", (c, s) => r(c ?? s))) };
+    child.stderr.on("data", (d) => (p.said += d));
+    return p;
+  };
+  const p = run();
+  check("it says where it is", await so(() => p.said.includes(`http://127.0.0.1:${at}/mcp`) && p.said.includes("mcp.json")), p.said.trim());
+  const { token } = JSON.parse(await readFile(join(conf, "mcp.json"), "utf8"));
+  check("... not the token", token?.length > 20 && !p.said.includes(token));
+  const twice = run();
+  check("a second one says why it doesn't run", (await twice.over) === 1 && /app open/.test(twice.said), twice.said.trim());
+
+  const { rpc, call } = client(`http://127.0.0.1:${at}/mcp`, () => token);
+  const init = await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "old", version: "1" } }, { version: "2025-06-18" });
+  check("programs are told there are no windows", /only background sessions/.test(init.body.result?.instructions));
+  check("no receivers yet", (await call("list_receivers")).value.length === 0);
+  // the app adds one meanwhile
+  await writeFile(join(conf, "receivers.json"), JSON.stringify({ next: 2, receivers: [{ id: 1, url: `http://127.0.0.1:${port}/`, name: "test" }] }));
+  const list = await call("list_receivers");
+  check("a receiver the app added is there", list.value[0]?.answers === true, JSON.stringify(list.value));
+  const no = await call("tune", { khz: 7018 });
+  check("a window's tool says what to do", no.failed && /start_background/.test(no.value), no.value);
+
+  const st = await call("start_background", { khz: 7018, decoders: ["cw", "ft8"], span_khz: 100, minutes: 10 });
+  check("start_background", st.value.session === "bg1" && st.value.khz === 7018 && st.value.mode === "usb" && st.value.channel === "ours", JSON.stringify(st.value));
+  check("... one session at the receiver", (await sessionsAt(port)) === 1);
+  const bg = { session: "bg1" };
+  const rec = await call("record_audio", { ...bg, seconds: 3 });
+  const wav = rec.failed ? null : await readFile(rec.value.file);
+  check("record_audio", wav?.subarray(0, 4).toString() === "RIFF" && Math.abs(wav.length - 72044) < 5000 && rec.value.file.startsWith(downloads), `${JSON.stringify(rec.value)} ${wav?.length}`);
+  const sig = await call("find_signals", { ...bg, seconds: 2 });
+  const seen = (k) => sig.value.signals?.some((x) => Math.abs(x.khz - k) < 0.08);
+  check("find_signals", seen(7018.5) && seen(7050), JSON.stringify({ ...sig.value, signals: sig.value.signals?.slice(0, 3) }));
+  const pic = await call("get_waterfall", bg);
+  check("get_waterfall", pic.image?.subarray(1, 4).toString() === "PNG" && /kHz/.test(pic.text), `${pic.image?.length} bytes; ${pic.text ?? pic.value}`);
+  if (process.env.SHOTS && pic.image) await writeFile(join(process.env.SHOTS, "bg-waterfall.png"), pic.image);
+  let dec;
+  const cq = () => dec.value.decodes?.find((x) => /CQ DE N0CALL/.test(x.text));
+  await so(async () => ((dec = await call("get_decodes", { ...bg, name: "cw" })), cq()), 40000);
+  check("get_decodes", Math.abs(cq()?.khz - 7018.5) < 0.05 && Math.abs(cq().wpm - 22) <= 1, JSON.stringify(dec.value).slice(0, 300));
+  const t = await call("tune", { ...bg, khz: 7049, span_khz: 20 });
+  const [lo, hi] = t.value.waterfall_khz ?? [];
+  check("tune", t.value.khz === 7049 && hi - lo >= 20 && hi - lo < 41 && lo < 7049 && hi > 7049, JSON.stringify(t.value));
+  check("... a mode a decoder can't: said", /needs mode/.test((await call("tune", { ...bg, mode: "am" })).value));
+  check("... what was decoded is still there", (await call("get_decodes", { ...bg, name: "cw" })).value.decodes.some((x) => /CQ DE N0CALL/.test(x.text)));
+  check("set_decoder", !(await call("set_decoder", { ...bg, name: "ft8", on: false })).value.decoders_on.includes("ft8"));
+  check("no such session: said", /bg1/.test((await call("get_state", { session: "bg7" })).value));
+
+  // no more than four; a recording that goes on by itself
+  for (let k = 0; k < 3; k++) await call("start_background", { khz: 7050 + k });
+  const five = await call("start_background", { khz: 7060 });
+  check("four at most", five.failed && /most/.test(five.value), five.value);
+  check("stop_background", !(await call("stop_background", { session: "bg4" })).failed && (await so(async () => (await sessionsAt(port)) === 3)), String(await sessionsAt(port)));
+  const long = await call("record_audio", { ...bg, seconds: 600 });
+  check("a long recording is answered at once", long.value.recording === true, JSON.stringify(long.value));
+  await sleep(2000);
+
+  p.child.kill("SIGTERM");
+  check("told to end: it ends", (await p.over) === 0);
+  const whole = await readFile(long.value.file);
+  check("... its recording is whole", whole.readUInt32LE(40) === whole.length - 44 && whole.length > 40000, `${whole.length} bytes`);
+  check("... its sessions gone", await so(async () => (await sessionsAt(port)) === 0), String(await sessionsAt(port)));
+  check("the app's list is as it was", JSON.parse(await readFile(join(conf, "receivers.json"), "utf8")).receivers.length === 1);
+}
+
+const parts = { listen, owner, links, mcp, background, alone };
 const only = process.argv[2];
 for (const [name, part] of Object.entries(parts)) {
   if (only && only !== name) continue;
-  const app = await App.start();
+  const app = part.length ? await App.start() : null;
   try {
     await part(app);
   } catch (e) {
     check(name, false, e.message);
     shot(`failed-${name}`);
   }
-  await app.stop();
+  await app?.stop();
 }
 for (const c of cleanup) await c();
 console.log(failed ? `${failed} of ${count} checks failed` : `all ${count} checks passed`);

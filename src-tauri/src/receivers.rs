@@ -177,6 +177,15 @@ impl Receivers {
         serde_json::json!({ "receivers": all })
     }
 
+    /// The list as the file has it now: the app with windows may have
+    /// changed it (the background mode).
+    pub fn again(&self) {
+        let new = (std::fs::read(&self.0.path).ok()).and_then(|b| serde_json::from_slice(&b).ok());
+        if let Some(f) = new {
+            *self.0.file.lock().unwrap() = f;
+        }
+    }
+
     pub fn all(&self) -> Vec<Receiver> {
         self.0.file.lock().unwrap().receivers.clone()
     }
@@ -591,6 +600,7 @@ pub fn rx_remove(id: u32, app: AppHandle, rx: State<'_, Receivers>) {
             let _ = w.close();
         }
     }
+    app.state::<crate::bg::Sessions>().receiver_gone(id);
     rx.change(|f| f.receivers.retain(|r| r.id != id));
     rx.0.clients.lock().unwrap().remove(&id);
 }

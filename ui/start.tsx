@@ -161,11 +161,57 @@ function Row({ r }: { r: Receiver }) {
   );
 }
 
+/** A background session (src-tauri/src/bg/mod.rs), what is shown of it. */
+interface Background {
+  session: string;
+  receiver: string;
+  status: string;
+  problem?: string;
+  minutes_left: number;
+  khz?: number;
+  mode?: string;
+  decoders_on: string[];
+  recording?: { file: string };
+}
+
+/** What programs do in the background, which nothing else shows. */
+function Sessions() {
+  const [all, setAll] = useState<Background[]>([]);
+  const look = () => void (document.hidden || invoke<Background[]>("bg_list").then(setAll));
+  useEffect(() => {
+    look();
+    const timer = setInterval(look, 3000);
+    return () => clearInterval(timer);
+  }, []);
+  if (!all.length) return null;
+  return (
+    <section class="start-bg">
+      <h2>{t("In the background, for programs")}</h2>
+      <ul class="start-list">
+        {all.map((s) => (
+          <li key={s.session}>
+            <span class={`dot ${s.status === "receiving" ? "up" : s.status === "over" ? "" : "down"}`} />
+            <div class="what">
+              <div class="name">{s.receiver}</div>
+              <div class="dim">
+                {[s.session, s.khz === undefined ? "" : `${s.khz} kHz ${s.mode?.toUpperCase()}`, s.decoders_on.join(", "), s.recording ? t("recording") : "", s.status === "over" ? t("over") : t("{n} min left", { n: Math.ceil(s.minutes_left) })].filter(Boolean).join(" · ")}
+              </div>
+              {s.problem && <div class={s.status === "over" ? "dim" : "warn"}>{s.problem}</div>}
+            </div>
+            <button onClick={() => void invoke("bg_stop", { session: s.session }).finally(look)}>{s.status === "over" ? t("Remove") : t("Stop")}</button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 interface McpState {
   enabled: boolean;
   url: string;
   token: string;
   error: string;
+  stay: boolean;
 }
 
 /** The endpoint for programs with a language model (src-tauri/src/mcp.rs). */
@@ -173,7 +219,7 @@ function Mcp() {
   const [m, setM] = useState<McpState | null>(null);
   useEffect(() => void invoke<McpState>("mcp_state").then(setM), []);
   if (!m) return null;
-  const set = (enabled: boolean, renew = false) => void invoke<McpState>("mcp_set", { enabled, renew }).then(setM);
+  const set = (enabled: boolean, renew = false, stay?: boolean) => void invoke<McpState>("mcp_set", { enabled, renew, stay }).then(setM);
   const copy = (text: string) => void navigator.clipboard.writeText(text).then(() => toast(t("Copied")));
   return (
     <section class="start-mcp">
@@ -187,13 +233,18 @@ function Mcp() {
       )}
       {m.enabled && !m.error && (
         <>
-          <p class="dim">{t("A program with the token can listen, tune, decode and record in the receivers' windows with your logins. It can't reach the admin pages.")}</p>
+          <p class="dim">{t("A program with the token can listen, tune, decode and record with your logins, in the receivers' windows or in the background. It can't reach the admin pages.")}</p>
           <p>
             <code>{m.url}</code>
           </p>
           <button onClick={() => copy(`claude mcp add --transport http web888 ${m.url} --header "Authorization: Bearer ${m.token}"`)}>{t("Copy the command for Claude Code")}</button>{" "}
           <button onClick={() => copy(m.token)}>{t("Copy the token")}</button>{" "}
           <button onClick={() => confirm(t("Make a new token? Programs with the old one are shut out.")) && set(true, true)}>{t("New token")}</button>
+          <p>
+            <label>
+              <input type="checkbox" checked={m.stay} onChange={(e) => set(true, false, e.currentTarget.checked)} /> {t("Keep the app running when its windows are closed (starting it again shows this page)")}
+            </label>
+          </p>
         </>
       )}
     </section>
@@ -229,6 +280,7 @@ function Start() {
         ) : (
           <p class="start-note">{t("Receivers you open are listed here.")}</p>
         )}
+        <Sessions />
         <div class="start-foot">
           <span class="dim">{t("Locate a transmitter with several receivers, KiwiSDRs too:")}</span>
           <button onClick={() => void open(null)}>{t("TDoA page")}</button>

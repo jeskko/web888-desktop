@@ -27,6 +27,8 @@ select { appearance: none; padding-right: 22px; background-color: var(--bg); bac
 .start-list .dot.up { background: var(--ok); }
 .start-list .dot.down { background: var(--bad); }
 .start-note + .start-foot { margin-top: 20px; }
+.start-bg h2 { font-size: 1.1rem; margin: 20px 0 0; }
+.start-bg .start-list { margin-top: 8px; }
 .start-foot { display: flex; align-items: center; gap: 12px; padding-top: 16px; border-top: 1px solid var(--line); }
 .start-foot .dim { flex: 1; }
 .start-mcp { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }

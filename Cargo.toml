@@ -22,3 +22,18 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.num-complex]
 opt-level = 3
+# the background sessions' decoders too
+[profile.dev.package.web888-digi-wasm]
+opt-level = 3
+[profile.dev.package.web888-ftx]
+opt-level = 3
+[profile.dev.package.web888-wspr]
+opt-level = 3
+[profile.dev.package.web888-js8]
+opt-level = 3
+[profile.dev.package.web888-cw]
+opt-level = 3
+[profile.dev.package.web888-fsk]
+opt-level = 3
+[profile.dev.package.web888-psk]
+opt-level = 3

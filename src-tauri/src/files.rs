@@ -55,7 +55,7 @@ fn safe_name(name: &str) -> String {
 
 /// A new file in the folder: "name.wav", or "name (2).wav" ... if there is
 /// one (never overwritten).
-fn create(dir: &Path, name: &str) -> std::io::Result<(File, PathBuf)> {
+pub fn create(dir: &Path, name: &str) -> std::io::Result<(File, PathBuf)> {
     std::fs::create_dir_all(dir)?;
     let name = safe_name(name);
     let (stem, ext) = match name.rfind('.') {

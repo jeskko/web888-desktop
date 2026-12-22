@@ -5,8 +5,12 @@
 // does with a real one is test/app.mjs's.
 //
 //   node test/smoke.mjs     (Linux: under xvfb-run)
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { App } from "./drive.mjs";
 
 let failed = 0;
@@ -82,5 +86,26 @@ try {
   await app.stop().catch((e) => console.log(`(stopping: ${e.message})`));
   http.close();
 }
+
+// the MCP endpoint alone, without a display (on Linux with folders of its
+// own; it needs its port free elsewhere)
+const home = await mkdtemp(join(tmpdir(), "web888-alone-"));
+const env = { ...process.env };
+if (process.platform === "linux") Object.assign(env, { HOME: home, XDG_CONFIG_HOME: join(home, "config") });
+for (const k of ["DISPLAY", "WAYLAND_DISPLAY"]) delete env[k];
+const alone = spawn(process.env.WEB888_APP ?? "target/debug/web888-desktop", ["--background"], { env, stdio: ["ignore", "ignore", "pipe"] });
+const over = new Promise((r) => alone.on("exit", r));
+const said = await new Promise((r) => {
+  let s = "";
+  alone.stderr.on("data", (d) => /mcp\.json/.test((s += d)) && r(s));
+  alone.on("exit", () => r(`it ended: ${s}`));
+  setTimeout(() => r(`nothing in 20 s: ${s}`), 20_000).unref();
+});
+const where = /http:\S+/.exec(said)?.[0];
+const status = where && (await fetch(where, { method: "POST" }).then((r) => r.status, String));
+check("--background: the endpoint alone", status === 401, `${said.trim()} ${status}`);
+alone.kill();
+await over;
+await rm(home, { recursive: true, force: true });
 console.log(failed ? `${failed} failed` : "all passed");
 process.exit(failed ? 1 : 0);

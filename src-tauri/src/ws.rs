@@ -36,12 +36,12 @@ use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{State, WebviewWindow};
 use tokio::sync::mpsc;
 use tokio_tungstenite::Connector;
-use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::{HeaderValue, header};
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
+use tokio_tungstenite::tungstenite::{Error, Message};
 
 /// How long a connect may take.
 pub(crate) const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -97,10 +97,21 @@ pub(crate) enum Out {
 }
 
 /// Where a connection goes, and what it takes along.
-struct To {
+pub(crate) struct To {
     url: String,
     cookie: Option<String>,
     cert: Option<String>,
+}
+
+impl To {
+    /// A receiver's WebSocket, with the app's login there.
+    pub(crate) fn receiver(r: &receivers::Receiver) -> Self {
+        Self {
+            url: r.ws(),
+            cookie: r.cookie(),
+            cert: r.cert.clone(),
+        }
+    }
 }
 
 /// A receiver of the list, or an address.
@@ -116,11 +127,7 @@ fn to(url: String, receivers: &Receivers) -> Result<To, String> {
         }
     };
     Ok(match r {
-        Some(r) => To {
-            url: r.ws(),
-            cookie: r.cookie(),
-            cert: r.cert,
-        },
+        Some(r) => To::receiver(&r),
         None => To {
             url,
             cookie: None,
@@ -260,20 +267,28 @@ async fn kiwi_bridge(
     end
 }
 
-/// One connection, to its end: the close code and reason, and whether it
-/// had opened.
-async fn run(
-    to: &To,
-    events: &Channel<InvokeResponseBody>,
-    mut cmds: mpsc::UnboundedReceiver<Cmd>,
-) -> (u16, String, bool) {
+/// Why there is no connection; the HTTP status when the receiver answered.
+pub(crate) struct Failed {
+    pub status: Option<u16>,
+    pub why: String,
+}
+
+type Stream =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+/// Connects to a receiver.
+pub(crate) async fn connect(to: &To) -> Result<Stream, Failed> {
+    let failed = |e: Error| Failed {
+        status: match &e {
+            Error::Http(r) => Some(r.status().as_u16()),
+            _ => None,
+        },
+        why: e.to_string(),
+    };
     let mut config = WebSocketConfig::default();
     config.max_message_size = Some(MAX_MESSAGE);
     config.max_frame_size = Some(MAX_MESSAGE);
-    let mut req = match to.url.as_str().into_client_request() {
-        Ok(r) => r,
-        Err(e) => return (ABNORMAL, e.to_string(), false),
-    };
+    let mut req = to.url.as_str().into_client_request().map_err(failed)?;
     if let Some(c) = to
         .cookie
         .as_deref()
@@ -284,10 +299,25 @@ async fn run(
     let tls = Connector::Rustls(Arc::new(receivers::tls(to.cert.as_deref()).0));
     let connect =
         tokio_tungstenite::connect_async_tls_with_config(req, Some(config), true, Some(tls));
-    let ws = match tokio::time::timeout(CONNECT_TIMEOUT, connect).await {
-        Ok(Ok((ws, _))) => ws,
-        Ok(Err(e)) => return (ABNORMAL, e.to_string(), false),
-        Err(_) => return (ABNORMAL, "timed out".into(), false),
+    match tokio::time::timeout(CONNECT_TIMEOUT, connect).await {
+        Ok(r) => r.map(|(ws, _)| ws).map_err(failed),
+        Err(_) => Err(Failed {
+            status: None,
+            why: "timed out".into(),
+        }),
+    }
+}
+
+/// One connection, to its end: the close code and reason, and whether it
+/// had opened.
+async fn run(
+    to: &To,
+    events: &Channel<InvokeResponseBody>,
+    mut cmds: mpsc::UnboundedReceiver<Cmd>,
+) -> (u16, String, bool) {
+    let ws = match connect(to).await {
+        Ok(ws) => ws,
+        Err(e) => return (ABNORMAL, e.why, false),
     };
     if events.send(json(&Event::Open)).is_err() {
         return (ABNORMAL, "page gone".into(), true);
