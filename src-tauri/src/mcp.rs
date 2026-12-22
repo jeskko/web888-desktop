@@ -392,7 +392,7 @@ struct Which {
 struct SpotsReq {
     #[serde(flatten)]
     which: Which,
-    /// How far back, in minutes (default 15, at most 240).
+    /// How far back, in minutes (default 5, at most 240).
     minutes: Option<f64>,
     /// Only this mode: FT8, FT4, WSPR, CW ...
     mode: Option<String>,
@@ -551,12 +551,17 @@ impl Tools {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs_f64();
-        let minutes = q.minutes.unwrap_or(15.0).clamp(0.5, 240.0);
+        let minutes = q.minutes.unwrap_or(5.0).clamp(0.5, 240.0);
         let mut query = vec![("since", format!("{:.0}", now - 60.0 * minutes))];
         query.extend(q.mode.map(|m| ("mode", m)));
         query.extend(q.band.map(|b| ("band", b)));
         let want = q.contains.unwrap_or_default().to_uppercase();
         let most = q.limit.unwrap_or(100).min(500);
+        // the receiver's own work with a long answer is worth sparing (one
+        // before v0.24.0 sends all, and its listeners' audio waits)
+        if want.is_empty() {
+            query.push(("limit", (most + 1).to_string()));
+        }
         said(self.api(&q.which, "api/spots", &query).await.map(|v| {
             let all = v["spots"].as_array().cloned().unwrap_or_default();
             let fit: Vec<_> = all
@@ -570,8 +575,8 @@ impl Tools {
                 .collect();
             let shown = &fit[fit.len().saturating_sub(most)..];
             json!({
-                "count": fit.len(),
                 "shown": shown.len(),
+                "older_left_out": fit.len() > most,
                 "spots": shown.iter().map(|s| spot(s)).collect::<Vec<_>>(),
             })
         }))

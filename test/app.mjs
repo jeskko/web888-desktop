@@ -326,7 +326,8 @@ async function mcp(app) {
   const list = await call("list_receivers");
   check("list_receivers", list.value[0]?.answers === true && list.value[0].window_open === false, JSON.stringify(list.value));
   check("receiver_info", (await call("receiver_info")).value.server?.startsWith("web888d"));
-  check("get_spots", Array.isArray((await call("get_spots", { minutes: 60 })).value.spots));
+  const spots = (await call("get_spots", { minutes: 60, limit: 1 })).value;
+  check("get_spots", Array.isArray(spots.spots) && spots.spots.length <= 1 && typeof spots.older_left_out === "boolean", JSON.stringify(spots).slice(0, 200));
   const labels = await call("get_labels", { from_khz: 7000, to_khz: 7300 });
   check("get_labels", labels.value.count > 5, `${labels.value.count}`);
   const prop = await call("get_propagation");
