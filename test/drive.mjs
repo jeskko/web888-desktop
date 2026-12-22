@@ -44,7 +44,7 @@ export class App {
     // on the X display it is given (xvfb-run's), not the user's Wayland one
     // and silent: GStreamer's sink that only keeps time, no sound server
     const linux = process.platform === "linux";
-    const env0 = !linux ? { ...process.env } : { ...process.env, PATH: `${bin}:${process.env.PATH}`, GDK_BACKEND: "x11", GST_PLUGIN_FEATURE_RANK: "fakeaudiosink:MAX,pulsesink:NONE,pipewiresink:NONE,alsasink:NONE", PULSE_SERVER: "/nonexistent" };
+    const env0 = !linux ? { ...process.env } : { ...process.env, PATH: `${bin}:${process.env.PATH}`, GDK_BACKEND: "x11", GST_PLUGIN_FEATURE_RANK: "fakeaudiosink:MAX,pulsesink:NONE,pipewiresink:NONE,alsasink:NONE", PULSE_SERVER: "/nonexistent", NO_AT_BRIDGE: "1" };
     delete env0.WAYLAND_DISPLAY;
     a.child = spawn(process.env.WEB888_APP ?? "target/debug/web888-desktop", {
       stdio: ["ignore", "inherit", "inherit"],
@@ -60,7 +60,8 @@ export class App {
         await a.connect(at);
         break;
       } catch (e) {
-        if (k > 100) throw e;
+        // (a CI runner's session bus lets some services time out: 25 s)
+        if (k > 400) throw e;
         await sleep(200);
       }
     }
