@@ -35,8 +35,6 @@ export class NativeSocket extends EventTarget {
   onerror: ((e: Event) => void) | null = null;
 
   private id: Promise<number>;
-  /** A close asked for before the connect returned its id. */
-  private closing: { code?: number; reason?: string } | null = null;
 
   constructor(url: string | URL, _protocols?: string | string[]) {
     super();
@@ -65,9 +63,9 @@ export class NativeSocket extends EventTarget {
       return;
     }
     if (m.type === "open") {
+      if (this.readyState !== 0) return; // closed meanwhile
       this.readyState = 1;
       this.fire(new Event("open"), this.onopen);
-      if (this.closing) this.close(this.closing.code, this.closing.reason);
     } else if (m.type === "text") {
       if (this.readyState === 1) this.fire(new MessageEvent("message", { data: m.data }), this.onmessage);
     } else {
@@ -87,10 +85,8 @@ export class NativeSocket extends EventTarget {
 
   close(code?: number, reason?: string): void {
     if (this.readyState >= 2) return;
-    if (this.readyState === 0) {
-      this.closing = { code, reason };
-      return;
-    }
+    // (while connecting too: the app gives the connect up, or a wait for
+    // it, rather than open a session nobody wants)
     this.readyState = 2;
     void this.id.then((id) => invoke("ws_close", { id, code: code ?? 1000, reason: reason ?? "" }));
   }

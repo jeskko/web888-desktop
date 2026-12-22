@@ -28,7 +28,7 @@ use crate::mcp::Pages;
 use crate::receivers::{self, Receivers};
 use futures_util::{SinkExt, StreamExt};
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -315,9 +315,14 @@ async fn run(
     events: &Channel<InvokeResponseBody>,
     mut cmds: mpsc::UnboundedReceiver<Cmd>,
 ) -> (u16, String, bool) {
-    let ws = match connect(to).await {
-        Ok(ws) => ws,
-        Err(e) => return (ABNORMAL, e.why, false),
+    let mut early = VecDeque::new();
+    let ws = tokio::select! {
+        r = connect(to) => match r {
+            Ok(ws) => ws,
+            Err(e) => return (ABNORMAL, e.why, false),
+        },
+        // the page gave up before the receiver answered
+        _ = crate::kiwi::closed(&mut cmds, &mut early) => return (1000, String::new(), false),
     };
     if events.send(json(&Event::Open)).is_err() {
         return (ABNORMAL, "page gone".into(), true);
@@ -325,7 +330,7 @@ async fn run(
     let (mut sink, mut stream) = ws.split();
     loop {
         tokio::select! {
-            cmd = cmds.recv() => match cmd {
+            cmd = crate::kiwi::next_cmd(&mut cmds, &mut early) => match cmd {
                 Some(Cmd::Text(t)) => {
                     if let Err(e) = sink.send(Message::text(t)).await {
                         return (ABNORMAL, e.to_string(), true);

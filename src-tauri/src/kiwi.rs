@@ -27,7 +27,7 @@ use crate::ws::{ABNORMAL, CONNECT_TIMEOUT, Cmd, Out};
 use futures_util::{SinkExt, StreamExt};
 use num_complex::Complex32 as C32;
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::f64::consts::PI;
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -601,35 +601,35 @@ pub(crate) async fn run(
     run_with(url, out, cmds, &LAST_CONNECT, MIN_GAP).await
 }
 
-async fn run_with(
-    url: &str,
-    out: &mpsc::UnboundedSender<Out>,
-    mut cmds: mpsc::UnboundedReceiver<Cmd>,
-    last: &Mutex<HashMap<String, Instant>>,
-    gap: Duration,
-) -> End {
-    let host = match parse_target(url) {
-        Ok(h) => h,
-        Err(e) => return (ABNORMAL, e, false),
-    };
-    // at most one connect per MIN_GAP to a host
-    let wait = slot(last, &host, gap);
-    debug(|| {
-        format!(
-            "{host}: session asked, connect in {:.1} s",
-            wait.as_secs_f64()
-        )
-    });
-    if !wait.is_zero() {
-        tokio::select! {
-            _ = tokio::time::sleep(wait) => {}
-            c = cmds.recv() => if matches!(c, Some(Cmd::Close(..)) | None) {
-                return (1000, String::new(), false);
-            },
+/// Before the session opens: the page ends it. Whatever else it says goes
+/// to `early`, for [`next_cmd`] once the session is open.
+pub(crate) async fn closed(cmds: &mut mpsc::UnboundedReceiver<Cmd>, early: &mut VecDeque<Cmd>) {
+    while let Some(c) = cmds.recv().await {
+        if matches!(c, Cmd::Close(..)) {
+            break;
         }
+        early.push_back(c);
     }
+}
+
+/// The page's next command, those from before the session opened first.
+pub(crate) async fn next_cmd(
+    cmds: &mut mpsc::UnboundedReceiver<Cmd>,
+    early: &mut VecDeque<Cmd>,
+) -> Option<Cmd> {
+    match early.pop_front() {
+        Some(c) => Some(c),
+        None => cmds.recv().await,
+    }
+}
+
+type Ws =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+/// After `wait`, the Kiwi's sound channel: a new Kiwi's path, else the old.
+async fn open(host: &str, wait: Duration) -> Result<Ws, String> {
+    tokio::time::sleep(wait).await;
     let ts = (unix_now() * 1000.0) as u64;
-    let mut ws = None;
     let mut why = String::new();
     for path in [
         format!("ws://{host}/kiwi/{ts}/SND"),
@@ -651,15 +651,43 @@ async fn run_with(
         });
         match r {
             Ok(Ok((s, _))) => {
-                ws = Some(s);
-                break;
+                return Ok(s);
             }
             Ok(Err(e)) => why = e.to_string(),
             Err(_) => why = "timed out".into(),
         }
     }
-    let Some(ws) = ws else {
-        return (ABNORMAL, why, false);
+    Err(why)
+}
+
+async fn run_with(
+    url: &str,
+    out: &mpsc::UnboundedSender<Out>,
+    mut cmds: mpsc::UnboundedReceiver<Cmd>,
+    last: &Mutex<HashMap<String, Instant>>,
+    gap: Duration,
+) -> End {
+    let host = match parse_target(url) {
+        Ok(h) => h,
+        Err(e) => return (ABNORMAL, e, false),
+    };
+    // at most one connect per MIN_GAP to a host
+    let wait = slot(last, &host, gap);
+    debug(|| {
+        format!(
+            "{host}: session asked, connect in {:.1} s",
+            wait.as_secs_f64()
+        )
+    });
+    let mut early = VecDeque::new();
+    let ws = tokio::select! {
+        r = open(&host, wait) => r,
+        // switched off meanwhile: no session at the Kiwi
+        _ = closed(&mut cmds, &mut early) => return (1000, String::new(), false),
+    };
+    let ws = match ws {
+        Ok(ws) => ws,
+        Err(why) => return (ABNORMAL, why, false),
     };
     let (mut sink, mut stream) = ws.split();
     if out.send(Out::Open).is_err() {
@@ -694,7 +722,7 @@ async fn run_with(
         let mut to_page = Vec::new();
         let mut end = None;
         tokio::select! {
-            c = cmds.recv() => match c {
+            c = next_cmd(&mut cmds, &mut early) => match c {
                 Some(Cmd::Text(t)) => s.page(&t, &mut to_kiwi, &mut to_page),
                 Some(Cmd::Close(code, reason)) => {
                     let _ = sink.send(Message::Close(None)).await;
@@ -833,6 +861,34 @@ mod tests {
             b.extend_from_slice(&(-(k as i16)).to_be_bytes());
         }
         b
+    }
+
+    /// Switched off while it waits for its turn, or for the Kiwi's answer:
+    /// it ends, and no session opens.
+    #[tokio::test]
+    async fn closed_before_it_opens() {
+        let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = l.local_addr().unwrap().to_string();
+        let last = Mutex::new(HashMap::new());
+        let gap = Duration::from_secs(20);
+        for turn in ["connecting", "waiting"] {
+            let (tx, rx) = mpsc::unbounded_channel();
+            let (out, mut events) = mpsc::unbounded_channel();
+            let url = format!("kiwi://{addr}");
+            let t0 = Instant::now();
+            let close = async {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                tx.send(Cmd::Close(1000, String::new())).unwrap();
+            };
+            let (end, ()) = tokio::join!(run_with(&url, &out, rx, &last, gap), close);
+            assert_eq!(end, (1000, String::new(), false), "{turn}");
+            assert!(t0.elapsed() < Duration::from_secs(2), "{turn}");
+            assert!(events.try_recv().is_err(), "{turn}");
+        }
+        // only the first reached the Kiwi
+        assert!(l.accept().await.is_ok());
+        let again = tokio::time::timeout(Duration::from_millis(200), l.accept()).await;
+        assert!(again.is_err());
     }
 
     /// A pretend Kiwi: the session's commands are checked, three IQ frames
