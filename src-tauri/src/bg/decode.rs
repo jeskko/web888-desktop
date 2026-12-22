@@ -755,6 +755,74 @@ mod tests {
     }
 
     #[test]
+    fn a_psk_signal() {
+        // BPSK31: a 0 turns the phase over, through zero
+        let text = " de n0call n0call cq cq de n0call n0call pse k ";
+        let mut bits = vec![0; 40];
+        bits.extend(web888_psk::varicode::encode(text));
+        bits.extend([1; 30]);
+        let sym = (RATE / 31.25) as usize;
+        let (mut now, mut x) = (1.0, Vec::new());
+        for b in bits {
+            let next = if b == 0 { -now } else { now };
+            for i in 0..sym {
+                let w = (std::f64::consts::PI * i as f64 / sym as f64).cos();
+                let a = (now + next) / 2.0 + (now - next) / 2.0 * w;
+                let t = x.len() as f64 / RATE;
+                x.push((0.2 * a * (std::f64::consts::TAU * 1200.0 * t).sin()) as f32);
+            }
+            now = next;
+        }
+        let mut r = 1u32;
+        for v in &mut x {
+            r = r.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            *v += 0.05 * ((r >> 16) as f32 / 32768.0 - 1.0);
+        }
+        let mut d = Decoder::start("psk").unwrap();
+        let tuned = Arc::new(Tuned {
+            n: 1,
+            mode: "usb".into(),
+            dial: 14_070_000.0,
+            lo: 100.0,
+            hi: 3200.0,
+            pitch: 0.0,
+        });
+        for (k, c) in x.chunks(1200).enumerate() {
+            let first = k as u64 * 1200;
+            d.push(&Piece {
+                first,
+                pcm: c.into(),
+                time: Some(1e6 + first as f64 / RATE),
+                came: 0.0,
+                tuned: tuned.clone(),
+            });
+        }
+        d.stop();
+        // (its thread lets go of what it has when it is done)
+        let end = Instant::now() + Duration::from_secs(20);
+        while Arc::strong_count(&d.got) > 1 && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let v = d.decodes(0.0, 10, 0.0);
+        let one = &v["decodes"][0];
+        assert!(
+            one["text"]
+                .as_str()
+                .unwrap_or("")
+                .contains("cq cq de n0call"),
+            "{v}"
+        );
+        assert!(
+            (one["khz"].as_f64().unwrap() - 14_071.2).abs() < 0.01,
+            "{v}"
+        );
+        assert_eq!(
+            (&one["baud"], &one["active"]),
+            (&json!(31.25), &json!(false))
+        );
+    }
+
+    #[test]
     fn dates() {
         assert_eq!(utc(1_766_393_275.0), "2025-12-22 08:47:55");
         assert_eq!(utc(951_782_400.0), "2000-02-29 00:00:00");
