@@ -1,0 +1,34 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* The app's own, after the web UI's style.css (its colours). */
+.app-toast { position: fixed; left: 50%; bottom: 72px; transform: translateX(-50%); z-index: 100; display: flex; align-items: center; gap: 12px; max-width: min(90vw, 60rem); padding: 8px 14px; background: var(--panel); border: 1px solid var(--accent); border-radius: 6px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5); overflow-wrap: anywhere; }
+.app-toast button { white-space: nowrap; }
+
+/* WebKitGTK draws a select as the desktop's own, larger than the page's
+   buttons: as the pages' other fields instead */
+select { appearance: none; padding-right: 22px; background-color: var(--bg); background-image: linear-gradient(45deg, transparent 50%, var(--dim) 50%), linear-gradient(-45deg, transparent 50%, var(--dim) 50%); background-repeat: no-repeat; background-position: right 11px center, right 6px center; background-size: 5px 5px; }
+
+.start { overflow: auto; flex: 1; padding: 24px; }
+.start-in { max-width: 56rem; margin: 0 auto; }
+.start h1 { font-size: 1.5rem; margin: 0 0 16px; }
+.start-add { display: flex; gap: 8px; }
+.start-add input { flex: 1; min-width: 0; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 8px 10px; font: inherit; }
+.start-add input:focus { border-color: var(--accent); outline: none; }
+.start-note { margin: 8px 0 0; color: var(--dim); }
+.start-ask { margin: 12px 0 0; padding: 10px 14px; border: 1px solid var(--warn); border-radius: 6px; }
+.start-ask p { margin: 0 0 8px; }
+.start-ask code { overflow-wrap: anywhere; }
+.start-list { list-style: none; margin: 20px 0; padding: 0; display: grid; gap: 8px; }
+.start-list li { display: flex; align-items: center; gap: 12px; padding: 10px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+.start-list .what { flex: 1; min-width: 0; }
+.start-list .what > div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.start-list .name { font-weight: 600; }
+.start-list input.name { width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--accent); border-radius: 4px; font: inherit; font-weight: 600; }
+.start-list .dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--line); }
+.start-list .dot.up { background: var(--ok); }
+.start-list .dot.down { background: var(--bad); }
+.start-note + .start-foot { margin-top: 20px; }
+.start-foot { display: flex; align-items: center; gap: 12px; padding-top: 16px; border-top: 1px solid var(--line); }
+.start-foot .dim { flex: 1; }
+.start-mcp { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+.start-mcp label { color: var(--text); }
+.start-mcp p { margin: 8px 0; }

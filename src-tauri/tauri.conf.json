@@ -8,15 +8,7 @@
     "beforeBuildCommand": "pnpm build:ui"
   },
   "app": {
-    "windows": [
-      {
-        "title": "web888 TDoA",
-        "width": 1500,
-        "height": 1000,
-        "minWidth": 900,
-        "minHeight": 600
-      }
-    ],
+    "windows": [],
     "security": {
       "csp": {
         "default-src": "'self'",

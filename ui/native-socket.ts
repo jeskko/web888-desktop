@@ -4,6 +4,7 @@
 // no Origin. Installed as the page's WebSocket before the page loads.
 
 import { Channel, invoke } from "@tauri-apps/api/core";
+import { appUrl } from "./rx.ts";
 
 /** This page, to the app: its sockets end when another page announces
  * itself (a reload), as a browser's do when it leaves a page. */
@@ -42,7 +43,7 @@ export class NativeSocket extends EventTarget {
     this.url = String(url);
     const ch = new Channel<Ev | ArrayBuffer>();
     ch.onmessage = (m) => this.event(m);
-    this.id = announced.then(() => invoke<number>("ws_open", { url: this.url, token: PAGE, events: ch }));
+    this.id = announced.then(() => invoke<number>("ws_open", { url: appUrl(this.url, location), token: PAGE, events: ch }));
     this.id.catch((err) => {
       // a bad address: fail as a browser does, asynchronously
       this.readyState = 3;

@@ -12,7 +12,53 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # the pages (with the decoders' WebAssembly), once for every system
+  ui:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: desktop
+      # web888-ng (the pages and the engine) next to it, at the pinned commit
+      - id: rev
+        run: echo "rev=$(cat desktop/server.rev)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: jeskko/web888-ng
+          ref: ${{ steps.rev.outputs.rev }}
+          path: server
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - run: scripts/build-wasm.sh
+        working-directory: server
+      - run: pnpm install --frozen-lockfile
+        working-directory: server/ui
+      - run: pnpm install --frozen-lockfile
+        working-directory: desktop
+      - run: pnpm check
+        working-directory: desktop
+      - run: pnpm test
+        working-directory: desktop
+      - run: pnpm build:ui
+        working-directory: desktop
+      - run: for f in index.html start.js receiver.html app.js worklet.js tdoa.html tdoa.js style.css cw.wasm nr.wasm nrgen.bin i18n/index.json map/countries-50m.json; do test -s dist/$f; done
+        working-directory: desktop
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pages
+          path: desktop/dist
+          if-no-files-found: error
+          retention-days: 5
+
   build:
+    needs: ui
     strategy:
       fail-fast: false
       matrix:
@@ -42,7 +88,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: desktop
-      # web888-ng (the page and the engine) next to it, at the pinned commit
+      # web888-ng (the engine) next to it, at the pinned commit
       - id: rev
         run: echo "rev=$(cat desktop/server.rev)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
@@ -53,7 +99,7 @@ jobs:
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libsoup-3.0-dev libayatana-appindicator3-dev
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libsoup-3.0-dev libayatana-appindicator3-dev xvfb gstreamer1.0-plugins-good gstreamer1.0-plugins-bad
       - uses: pnpm/action-setup@v4
         with:
           version: 12
@@ -65,16 +111,11 @@ jobs:
           components: rustfmt, clippy
           targets: ${{ matrix.targets }}
       - run: pnpm install --frozen-lockfile
-        working-directory: server/ui
-      - run: pnpm install --frozen-lockfile
         working-directory: desktop
-      - if: matrix.checks
-        run: pnpm check
-        working-directory: desktop
-      - run: pnpm build:ui
-        working-directory: desktop
-      - run: test -s dist/tdoa.js && test -s dist/i18n/index.json && test -s dist/map/countries-50m.json
-        working-directory: desktop
+      - uses: actions/download-artifact@v4
+        with:
+          name: pages
+          path: desktop/dist
       - if: matrix.checks
         run: cargo fmt --all --check
         working-directory: desktop
@@ -83,7 +124,17 @@ jobs:
         working-directory: desktop
       - run: cargo test
         working-directory: desktop
-      - run: pnpm tauri build ${{ matrix.args }}
+      # the app starts here and its web view can do what the pages need
+      - run: cargo build
+        working-directory: desktop
+      - if: runner.os == 'Linux'
+        run: xvfb-run -a -s "-screen 0 1600x1100x24" node test/smoke.mjs
+        working-directory: desktop
+      - if: runner.os != 'Linux'
+        run: node test/smoke.mjs
+        working-directory: desktop
+      # (tauri-ci.json: the pages are there already)
+      - run: pnpm tauri build --config .github/tauri-ci.json ${{ matrix.args }}
         working-directory: desktop
       - uses: actions/upload-artifact@v4
         with:

@@ -12,23 +12,33 @@
 //! * `ws_send(id, text)`, `ws_close(id, code, reason)`.
 //! * `ws_page(token)`: a page announces itself (a random token, once per
 //!   load). Sockets belong to the page that opened them: a new page's
-//!   token ends the old page's sockets (a browser closes its WebSockets
-//!   when it leaves a page), and an open from a page that is gone (a late
-//!   call while it unloads) is refused.
+//!   token ends the sockets of the old page in its window (a browser
+//!   closes its WebSockets when it leaves a page), and an open from a page
+//!   that is gone (a late call while it unloads) is refused. A closed
+//!   window's sockets end too.
+//!
+//! * `rx:<id>` as the address: that receiver of the app's list
+//!   (receivers.rs), with its login and its trusted certificate; so too a
+//!   listed receiver's own address (the TDoA page's).
 //!
 //! A `kiwi://HOST[:PORT]` address opens a KiwiSDR through the adapter in
 //! kiwi.rs, which speaks web888's protocol to the page.
 
+use crate::mcp::Pages;
+use crate::receivers::{self, Receivers};
 use futures_util::{SinkExt, StreamExt};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tauri::State;
 use tauri::ipc::{Channel, InvokeResponseBody};
+use tauri::{State, WebviewWindow};
 use tokio::sync::mpsc;
+use tokio_tungstenite::Connector;
 use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::http::{HeaderValue, header};
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
@@ -53,8 +63,8 @@ pub struct Sockets(Arc<Inner>);
 #[derive(Default)]
 struct Inner {
     next: AtomicU32,
-    /// The current page's token.
-    page: Mutex<String>,
+    /// Each window's current page: its token.
+    pages: Mutex<HashMap<String, String>>,
     /// Each socket: its page's token and its commands.
     open: Mutex<HashMap<u32, (String, mpsc::UnboundedSender<Cmd>)>>,
 }
@@ -86,6 +96,39 @@ pub(crate) enum Out {
     Binary(Vec<u8>),
 }
 
+/// Where a connection goes, and what it takes along.
+struct To {
+    url: String,
+    cookie: Option<String>,
+    cert: Option<String>,
+}
+
+/// A receiver of the list, or an address.
+fn to(url: String, receivers: &Receivers) -> Result<To, String> {
+    let r = match url.strip_prefix("rx:") {
+        Some(id) => {
+            let r = id.parse().ok().and_then(|id| receivers.get(id));
+            Some(r.ok_or("no such receiver")?)
+        }
+        None => {
+            check_url(&url)?;
+            receivers.at(&url)
+        }
+    };
+    Ok(match r {
+        Some(r) => To {
+            url: r.ws(),
+            cookie: r.cookie(),
+            cert: r.cert,
+        },
+        None => To {
+            url,
+            cookie: None,
+            cert: None,
+        },
+    })
+}
+
 /// Only WebSocket URLs, and KiwiSDRs (`kiwi://`).
 pub fn check_url(url: &str) -> Result<(), String> {
     let lower = url.to_ascii_lowercase();
@@ -97,8 +140,15 @@ pub fn check_url(url: &str) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn ws_page(token: String, sockets: State<'_, Sockets>) {
-    sockets.page(&token);
+pub fn ws_page(
+    token: String,
+    window: WebviewWindow,
+    sockets: State<'_, Sockets>,
+    pages: State<'_, Pages>,
+) {
+    sockets.page(window.label(), &token);
+    // (the new page says when it takes requests)
+    pages.gone(window.label());
 }
 
 #[tauri::command]
@@ -106,14 +156,16 @@ pub fn ws_open(
     url: String,
     token: String,
     events: Channel<InvokeResponseBody>,
+    window: WebviewWindow,
     sockets: State<'_, Sockets>,
+    receivers: State<'_, Receivers>,
 ) -> Result<u32, String> {
-    check_url(&url)?;
+    let to = to(url, &receivers)?;
     let inner = sockets.0.clone();
     let rx = {
         // the page check and the insert under one lock: no new page between
-        let page = inner.page.lock().unwrap();
-        if *page != token {
+        let pages = inner.pages.lock().unwrap();
+        if pages.get(window.label()) != Some(&token) {
             return Err("the page is gone".into());
         }
         let (tx, rx) = mpsc::unbounded_channel();
@@ -123,10 +175,10 @@ pub fn ws_open(
     };
     let (id, rx) = rx;
     tauri::async_runtime::spawn(async move {
-        let (code, reason, opened) = if url.to_ascii_lowercase().starts_with("kiwi://") {
-            kiwi_bridge(&url, &events, rx).await
+        let (code, reason, opened) = if to.url.to_ascii_lowercase().starts_with("kiwi://") {
+            kiwi_bridge(&to.url, &events, rx).await
         } else {
-            run(&url, &events, rx).await
+            run(&to, &events, rx).await
         };
         inner.open.lock().unwrap().remove(&id);
         let _ = events.send(json(&Event::Close {
@@ -139,12 +191,25 @@ pub fn ws_open(
 }
 
 impl Sockets {
-    /// A page announces itself: the other pages' sockets end (their tasks
-    /// see their command channel end).
-    pub fn page(&self, token: &str) {
-        let mut page = self.0.page.lock().unwrap();
-        *page = token.to_string();
-        self.0.open.lock().unwrap().retain(|_, (t, _)| t == token);
+    /// A page announces itself: the sockets of the page before it in its
+    /// window end (their tasks see their command channel end).
+    pub fn page(&self, window: &str, token: &str) {
+        let mut pages = self.0.pages.lock().unwrap();
+        let old = pages.insert(window.to_string(), token.to_string());
+        self.end(old);
+    }
+
+    /// A window is gone, and its page's sockets with it.
+    pub fn window_gone(&self, window: &str) {
+        let mut pages = self.0.pages.lock().unwrap();
+        let old = pages.remove(window);
+        self.end(old);
+    }
+
+    fn end(&self, page: Option<String>) {
+        if let Some(p) = page {
+            self.0.open.lock().unwrap().retain(|_, (t, _)| *t != p);
+        }
     }
 }
 
@@ -198,14 +263,27 @@ async fn kiwi_bridge(
 /// One connection, to its end: the close code and reason, and whether it
 /// had opened.
 async fn run(
-    url: &str,
+    to: &To,
     events: &Channel<InvokeResponseBody>,
     mut cmds: mpsc::UnboundedReceiver<Cmd>,
 ) -> (u16, String, bool) {
     let mut config = WebSocketConfig::default();
     config.max_message_size = Some(MAX_MESSAGE);
     config.max_frame_size = Some(MAX_MESSAGE);
-    let connect = tokio_tungstenite::connect_async_with_config(url, Some(config), false);
+    let mut req = match to.url.as_str().into_client_request() {
+        Ok(r) => r,
+        Err(e) => return (ABNORMAL, e.to_string(), false),
+    };
+    if let Some(c) = to
+        .cookie
+        .as_deref()
+        .and_then(|c| HeaderValue::from_str(c).ok())
+    {
+        req.headers_mut().insert(header::COOKIE, c);
+    }
+    let tls = Connector::Rustls(Arc::new(receivers::tls(to.cert.as_deref()).0));
+    let connect =
+        tokio_tungstenite::connect_async_tls_with_config(req, Some(config), true, Some(tls));
     let ws = match tokio::time::timeout(CONNECT_TIMEOUT, connect).await {
         Ok(Ok((ws, _))) => ws,
         Ok(Err(e)) => return (ABNORMAL, e.to_string(), false),
@@ -262,13 +340,22 @@ mod tests {
     #[test]
     fn a_new_page_ends_the_old_ones_sockets() {
         let s = Sockets::default();
-        s.page("one");
-        let (tx, mut rx) = mpsc::unbounded_channel();
-        s.0.open.lock().unwrap().insert(0, ("one".into(), tx));
-        s.page("two");
-        assert!(s.0.open.lock().unwrap().is_empty());
-        // the task sees its commands end
+        let open = |n, page: &str| {
+            let (tx, rx) = mpsc::unbounded_channel::<Cmd>();
+            s.0.open.lock().unwrap().insert(n, (page.into(), tx));
+            rx
+        };
+        s.page("rx-1", "one");
+        s.page("rx-2", "other");
+        let mut rx = open(0, "one");
+        let other = open(1, "other");
+        s.page("rx-1", "two");
+        // the task sees its commands end; the other window's goes on
         assert!(rx.try_recv().is_err() && rx.is_closed());
+        assert!(!other.is_closed());
+        s.window_gone("rx-2");
+        assert!(other.is_closed());
+        assert!(s.0.open.lock().unwrap().is_empty());
     }
 
     #[test]

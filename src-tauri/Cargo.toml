@@ -1,6 +1,6 @@
 [package]
 name = "web888-desktop"
-description = "Desktop companion for web888 receivers: TDoA and more"
+description = "Desktop companion for web888 receivers: the receiver and TDoA pages"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -22,6 +22,18 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
 # TLS for wss:// (tungstenite leaves the crypto provider to the app)
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-pki-types = "1"
+webpki-roots = "1"
+ring = "0.17"
+# the receivers' HTTP (their pages' api/ requests)
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "gzip"] }
+# links in the system's browser, a saved file in its folder
+tauri-plugin-opener = "2"
+# the MCP endpoint (mcp.rs): the protocol from its own SDK, over HTTP here
+rmcp = { version = "3.16", default-features = false, features = ["server", "macros", "transport-streamable-http-server"] }
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio", "service"] }
+http-body-util = "0.1"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 # the server's engine, from a checkout of web888-ng next to this repo
 # (server.rev names the commit)

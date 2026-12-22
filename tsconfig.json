@@ -12,7 +12,13 @@
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
     "erasableSyntaxOnly": true,
-    "skipLibCheck": true
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "paths": {
+      "preact": ["../server/ui/node_modules/preact"],
+      "preact/*": ["../server/ui/node_modules/preact/*"],
+      "@preact/signals": ["../server/ui/node_modules/@preact/signals"]
+    }
   },
   "include": ["ui", "test"]
 }
