@@ -360,6 +360,8 @@ async function mcp(app) {
     await sleep(2000);
   }
   check("get_decodes", dec.value.on === true && dec.value.decodes.some((x) => /CQ DE N0CALL/.test(x.text) && Math.abs(x.khz - 7018.5) < 0.05), JSON.stringify(dec.value).slice(0, 200));
+  const cw = dec.value.decodes.find((x) => /CQ DE N0CALL/.test(x.text)) ?? {};
+  check("... with its speed and SNR", Math.abs(cw.wpm - 22) <= 1 && cw.snr > 15, `${cw.wpm} WPM, ${cw.snr} dB`);
   check("ft8 and off again", (await call("set_decoder", { name: "ft8", on: true })).value.decoders_on?.includes("ft8") && !(await call("set_decoder", { name: "ft8", on: false })).value.decoders_on.includes("ft8"));
 
   // a receiver with a password: words the model can pass on
