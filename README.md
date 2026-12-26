@@ -138,8 +138,10 @@ signed yet:
   info* → *Run anyway*. The installer fetches WebView2 if the system
   has none (Windows 10 and 11 normally do).
 * **macOS** (11 or newer): the app has only an ad-hoc signature, so on
-  first open macOS refuses it; right-click the app → *Open*, or remove
-  the download's quarantine: `xattr -cr "/Applications/web888 desktop.app"`.
+  first open macOS refuses it. Then open *System Settings → Privacy &
+  Security*, scroll to *Security* and press *Open Anyway* (there for about
+  an hour after the attempt), or remove the download's quarantine:
+  `xattr -cr "/Applications/web888 desktop.app"`.
 * **Linux:** `sudo apt install ./web888-desktop_*.deb` (needs
   WebKitGTK 4.1: Debian 12, Ubuntu 22.04 or newer).
 
