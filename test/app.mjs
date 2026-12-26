@@ -102,6 +102,8 @@ async function listen(app) {
   await app.until("rx-1", `!!document.querySelector("button.start")`);
   check("the address's frequency and mode", await app.until("rx-1", `document.title.startsWith("7 018.000 kHz USB")`));
   await app.js("rx-1", `(document.querySelector("button.start").click(), 1)`);
+  // the rates are behind a switch in the status bar
+  await app.js("rx-1", `([...document.querySelectorAll("footer button.link")].find((b) => b.textContent === "figures" && !b.classList.contains("on"))?.click(), 1)`);
   await sleep(4000);
   const foot = await app.js("rx-1", `document.querySelector("footer").innerText.replace(/\\s+/g, " ")`);
   check("connected, audio in Opus", /open/.test(foot) && /opus \d/.test(foot), foot.slice(-170));
@@ -124,7 +126,7 @@ async function listen(app) {
   for (const w of ["img", "timecode"]) await app.js("rx-1", `(new Worker("${w}-worker.js", { type: "module" }).postMessage({ reset: true }), 1)`);
   await sleep(1000);
   const more = await app.js("rx-1", "wk");
-  check("every decoder's worker started", Object.keys(more).length === 11 && !Object.values(more).some((h) => h.startsWith("error")), JSON.stringify(more));
+  check("every decoder's worker started", Object.keys(more).length === 12 && !Object.values(more).some((h) => h.startsWith("error")), JSON.stringify(more));
   shot("panels");
   const got = await app.until("rx-1", `[...document.querySelectorAll("aside.cw td.msg")].map((x) => x.textContent).find((x) => /CQ DE N0CALL/.test(x))`, 35000, "CW text").catch((e) => String(e));
   check("CW decoded", /CQ DE N0CALL/.test(got), got.slice(0, 80));
@@ -186,7 +188,7 @@ async function owner(app) {
     check(`  ${tabs.split("|")[n]}`, size > 100, bad);
   }
   shot("admin");
-  await app.js("rx-1", `(location.hash = "#/admin/config", 1)`);
+  await app.js("rx-1", `(location.hash = "#/admin/config/backup", 1)`);
   await app.until("rx-1", `!!document.querySelector('a[href$="api/admin/backup"]')`);
   await app.js("rx-1", `(document.querySelector('a[href$="api/admin/backup"]').click(), 1)`);
   const b = await download(app, /\.json$/);

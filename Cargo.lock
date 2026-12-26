@@ -4475,11 +4475,11 @@ dependencies = [
 
 [[package]]
 name = "web888-clock"
-version = "0.23.1"
+version = "0.26.0"
 
 [[package]]
 name = "web888-cw"
-version = "0.23.1"
+version = "0.26.0"
 dependencies = [
  "num-complex",
  "rustfft",
@@ -4524,7 +4524,7 @@ dependencies = [
 
 [[package]]
 name = "web888-digi-wasm"
-version = "0.23.1"
+version = "0.26.0"
 dependencies = [
  "web888-clock",
  "web888-ftx",
@@ -4532,8 +4532,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "web888-dsp"
+version = "0.26.0"
+dependencies = [
+ "num-complex",
+ "rustfft",
+ "web888-fft",
+ "web888-radio",
+]
+
+[[package]]
 name = "web888-fft"
-version = "0.23.1"
+version = "0.26.0"
 dependencies = [
  "num-complex",
  "rustfft",
@@ -4541,7 +4551,7 @@ dependencies = [
 
 [[package]]
 name = "web888-fsk"
-version = "0.23.1"
+version = "0.26.0"
 dependencies = [
  "num-complex",
  "rustfft",
@@ -4550,7 +4560,7 @@ dependencies = [
 
 [[package]]
 name = "web888-ftx"
-version = "0.23.1"
+version = "0.26.0"
 dependencies = [
  "num-complex",
  "rustfft",
@@ -4560,7 +4570,7 @@ dependencies = [
 
 [[package]]
 name = "web888-js8"
-version = "0.23.1"
+version = "0.26.0"
 dependencies = [
  "num-complex",
  "rustfft",
@@ -4569,7 +4579,7 @@ dependencies = [
 
 [[package]]
 name = "web888-prop"
-version = "0.23.1"
+version = "0.26.0"
 dependencies = [
  "hfcast",
  "serde",
@@ -4578,7 +4588,7 @@ dependencies = [
 
 [[package]]
 name = "web888-psk"
-version = "0.23.1"
+version = "0.26.0"
 dependencies = [
  "num-complex",
  "rustfft",
@@ -4586,8 +4596,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "web888-radio"
+version = "0.26.0"
+
+[[package]]
 name = "web888-tdoa"
-version = "0.23.1"
+version = "0.26.0"
 dependencies = [
  "num-complex",
  "web888-fft",
@@ -4595,7 +4609,7 @@ dependencies = [
 
 [[package]]
 name = "web888-tdoa-wasm"
-version = "0.23.1"
+version = "0.26.0"
 dependencies = [
  "num-complex",
  "web888-tdoa",
@@ -4603,10 +4617,11 @@ dependencies = [
 
 [[package]]
 name = "web888-wspr"
-version = "0.23.1"
+version = "0.26.0"
 dependencies = [
  "num-complex",
  "web888-clock",
+ "web888-dsp",
  "web888-fft",
 ]
 
