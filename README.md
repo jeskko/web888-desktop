@@ -155,6 +155,7 @@ the commit in `server.rev` (inside web888-ng-dev both are submodules, so
 git clone https://github.com/jeskko/web888-ng server
 git -C server checkout $(cat web888-desktop/server.rev)
 (cd server && scripts/build-wasm.sh)   # the decoders; Rust's wasm32-unknown-unknown target, or podman/docker
+(cd server && scripts/build-xaac.sh)   # optional: DRM's sound, in podman or docker (NOTICE-libxaac.md)
 (cd server/ui && pnpm install)
 cd web888-desktop
 pnpm install
@@ -195,4 +196,5 @@ GPL-3.0-or-later (`COPYING`): the app links web888-ng's GPL crates.
 On Linux and macOS it also links hfcast's VOACAP port (Apache-2.0,
 `NOTICE-hfcast.md`) for the calibration's sky-wave modes.
 The FreeDV decoder in the page has the work of others in it
-(BSD, `NOTICE-rade.md`).
+(BSD, `NOTICE-rade.md`), DRM's sound libxaac (Apache-2.0; AAC is patented in
+some countries: `NOTICE-libxaac.md`).

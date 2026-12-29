@@ -38,6 +38,11 @@ jobs:
           targets: wasm32-unknown-unknown
       - run: scripts/build-wasm.sh
         working-directory: server
+      # DRM's sound (NOTICE-libxaac.md); the repository's variable
+      # DRM_SOUND=off leaves it out
+      - if: vars.DRM_SOUND != 'off'
+        run: scripts/build-xaac.sh
+        working-directory: server
       - run: pnpm install --frozen-lockfile
         working-directory: server/ui
       - run: pnpm install --frozen-lockfile
@@ -49,6 +54,9 @@ jobs:
       - run: pnpm build:ui
         working-directory: desktop
       - run: for f in index.html start.js receiver.html app.js worklet.js tdoa.html tdoa.js style.css cw.wasm nr.wasm nrgen.bin i18n/index.json map/countries-50m.json; do test -s dist/$f; done
+        working-directory: desktop
+      - if: vars.DRM_SOUND != 'off'
+        run: test -s dist/xaac.wasm
         working-directory: desktop
       - uses: actions/upload-artifact@v4
         with:
