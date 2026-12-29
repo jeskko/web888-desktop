@@ -473,6 +473,10 @@ impl Js8 {
             });
             let said = [("from", u.from), ("to", u.to), ("grid", u.grid)];
             if let Some(r) = open {
+                // consecutive periods: "…" for a frame not heard
+                if start - r.last > 1.5 * period {
+                    r.text += "…";
+                }
                 r.text += &u.text;
                 (r.last, r.rf, r.active) = (start, rf, !last);
                 r.more["snr"] = json!(f.snr.round());
