@@ -15,7 +15,7 @@ use web888_digi_wasm as digi;
 pub const RATE: f64 = 12_000.0;
 
 /// The decoders, by the names the tools use.
-pub const NAMES: [&str; 7] = ["ft8", "ft4", "wspr", "js8", "cw", "rtty", "psk"];
+pub const NAMES: [&str; 8] = ["ft8", "ft4", "ft2", "wspr", "js8", "cw", "rtty", "psk"];
 
 /// Decodes kept of FT8 and the like (a busy band's night), signals kept of
 /// CW and the like, and the characters of each.
@@ -172,6 +172,8 @@ impl Decoder {
         let mut run: Box<dyn Run> = match name {
             "ft8" => Box::new(Digi::new(digi::FT8, 15.0, 14.0)),
             "ft4" => Box::new(Digi::new(digi::FT4, 7.5, 6.6)),
+            // (two of its periods, and what starts in them to its end)
+            "ft2" => Box::new(Digi::new(digi::FT2, 7.5, 10.0)),
             "wspr" => Box::new(Digi::new(digi::WSPR, 120.0, 114.0)),
             "js8" => Box::new(Js8::new()),
             "cw" => Box::new(Cw::default()),
@@ -206,7 +208,7 @@ impl Decoder {
         Ok(Self {
             tx: Some(tx),
             got,
-            slots: matches!(name, "ft8" | "ft4" | "wspr" | "js8"),
+            slots: matches!(name, "ft8" | "ft4" | "ft2" | "wspr" | "js8"),
         })
     }
 
@@ -346,7 +348,7 @@ impl Slots {
                 whole = Some((start, audio.copied().collect()));
             }
         }
-        let keep = ((self.period + 1.0) * RATE) as usize;
+        let keep = ((self.period.max(self.collect) + 1.0) * RATE) as usize;
         if self.kept.len() > keep {
             let over = self.kept.len() - keep;
             self.kept.drain(..over);
@@ -356,7 +358,7 @@ impl Slots {
     }
 }
 
-/// FT8, FT4 and WSPR.
+/// FT8, FT4, FT2 and WSPR.
 struct Digi {
     mode: u32,
     slots: Slots,
@@ -404,6 +406,7 @@ impl Run for Digi {
                 more["uncertain"] = json!(true);
             }
             self.n += 1;
+            let start = start + r.at as f64;
             let row = Row {
                 id: (p.tuned.n, self.n),
                 first: start,
@@ -705,20 +708,15 @@ mod tests {
         assert!((c.offset.unwrap() - 5000.05).abs() < 0.002);
     }
 
-    #[test]
-    fn an_ft8_signal() {
-        use web888_ftx::{msg, tones};
-        let t = tones::ft8(msg::pack("CQ N0AAA FN42").unwrap());
-        // half a second into the period at 1 000 005, 2 s of audio before it
-        let start = (2.5 * RATE) as usize;
-        let n = 17 * RATE as usize;
-        let mut x = tones::synth(&t, 6.25, tones::Shape::Ft8, 1500.0, RATE, start, n, 0.1);
+    /// What `name` decodes in `x`, noise added, the audio beginning at
+    /// 1 000 003 UTC and the dial on 7074 kHz.
+    fn heard(name: &str, mut x: Vec<f32>) -> serde_json::Value {
         let mut r = 1u32;
         for v in &mut x {
             r = r.wrapping_mul(1_103_515_245).wrapping_add(12_345);
             *v += 0.1 * ((r >> 16) as f32 / 32768.0 - 1.0);
         }
-        let mut d = Decoder::start("ft8").unwrap();
+        let mut d = Decoder::start(name).unwrap();
         let tuned = Tuned {
             n: 1,
             mode: "usb".into(),
@@ -741,7 +739,18 @@ mod tests {
         while d.count() == 0 && Instant::now() < end {
             std::thread::sleep(Duration::from_millis(20));
         }
-        let v = d.decodes(0.0, 10, 0.0);
+        d.decodes(0.0, 10, 0.0)
+    }
+
+    #[test]
+    fn an_ft8_signal() {
+        use web888_ftx::{msg, tones};
+        let t = tones::ft8(msg::pack("CQ N0AAA FN42").unwrap());
+        // half a second into the period at 1 000 005, 2 s of audio before it
+        let start = (2.5 * RATE) as usize;
+        let n = 17 * RATE as usize;
+        let x = tones::synth(&t, 6.25, tones::Shape::Ft8, 1500.0, RATE, start, n, 0.1);
+        let v = heard("ft8", x);
         let one = &v["decodes"][0];
         assert_eq!(one["text"], "CQ N0AAA FN42", "{v}");
         assert_eq!(
@@ -752,6 +761,22 @@ mod tests {
             (v["count"].as_u64(), v["periods_decoded"].as_u64()),
             (Some(1), Some(1))
         );
+    }
+
+    #[test]
+    fn an_ft2_signal_has_its_periods_time() {
+        use web888_ftx::{ft2, msg, tones};
+        let t = tones::ft4(msg::pack("CQ N0AAA FN42").unwrap());
+        // 0.3 s into the second period of the slot at 1 000 005
+        let start = ((2.0 + 3.75 + 0.3) * RATE) as usize;
+        let n = (12.5 * RATE) as usize;
+        let baud = ft2::BAUD as f64;
+        let x = tones::synth(&t, baud, tones::Shape::Ft4, 1500.0, RATE, start, n, 0.1);
+        let v = heard("ft2", x);
+        let one = &v["decodes"][0];
+        assert_eq!(one["text"], "CQ N0AAA FN42", "{v}");
+        assert_eq!(one["utc"], utc(1_000_008.75));
+        assert_eq!(v["count"].as_u64(), Some(1));
     }
 
     #[test]

@@ -458,8 +458,8 @@ struct StartReq {
     khz: f64,
     /// As for tune; left out: usb with decoders, else the receiver's own.
     mode: Option<String>,
-    /// Decoders on from the start: ft8, ft4, wspr, js8, cw, rtty (also
-    /// NAVTEX and DSC), psk. They decode what is within 100 to 3200 Hz
+    /// Decoders on from the start: ft8, ft4, ft2, wspr, js8, cw, rtty
+    /// (also NAVTEX and DSC), psk. They decode what is within 100 to 3200 Hz
     /// above a USB dial.
     #[serde(default)]
     decoders: Vec<String>,
@@ -484,7 +484,7 @@ struct SpotsReq {
     which: Which,
     /// How far back, in minutes (default 5, at most 240).
     minutes: Option<f64>,
-    /// Only this mode: FT8, FT4, WSPR, CW ...
+    /// Only this mode: FT8, FT4, FT2, WSPR, CW ...
     mode: Option<String>,
     /// Only this band, such as "40m".
     band: Option<String>,
@@ -531,9 +531,9 @@ struct SignalsReq {
 struct DecoderReq {
     #[serde(flatten)]
     at: Where,
-    /// ft8, ft4, wspr, js8, cw, rtty (also NAVTEX and DSC), psk, hfdl,
+    /// ft8, ft4, ft2, wspr, js8, cw, rtty (also NAVTEX and DSC), psk, hfdl,
     /// dgps, time (time-code stations), jtty or signal_id (what kind of
-    /// signals there are). In a background session the first seven only.
+    /// signals there are). In a background session the first eight only.
     name: String,
     on: bool,
 }
@@ -866,8 +866,8 @@ impl Tools {
     }
 
     /// Turns a decoder on or off, in the receiver's window or a background
-    /// session. It decodes what is in the passband: tune first. ft8, ft4
-    /// and wspr need whole periods (15 s, 7.5 s, 2 min) before there is
+    /// session. It decodes what is in the passband: tune first. ft8, ft4,
+    /// ft2 and wspr need whole periods (15 s, 7.5 s, 7.5 s, 2 min) before there is
     /// anything.
     #[tool(annotations(
         read_only_hint = false,

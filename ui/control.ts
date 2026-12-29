@@ -108,7 +108,7 @@ async function until(ok: () => boolean, ms = 3000): Promise<boolean> {
 
 /** "ft8" and the like are the digi decoder's modes. */
 function decoder(name: string) {
-  const digi = (["ft8", "ft4", "wspr"] as const).find((m) => m === name);
+  const digi = (["ft8", "ft4", "ft2", "wspr"] as const).find((m) => m === name);
   return { digi, d: DECODERS[digi ? "digi" : name] };
 }
 
@@ -141,7 +141,7 @@ const ops: Record<string, (a: Args) => unknown> = {
   async decoder(a) {
     const name = String(a.name);
     const { digi, d } = decoder(name);
-    if (!d) throw new Error(`decoders: ft8, ft4, wspr, ${Object.keys(DECODERS).filter((n) => n !== "digi").join(", ")}`);
+    if (!d) throw new Error(`decoders: ft8, ft4, ft2, wspr, ${Object.keys(DECODERS).filter((n) => n !== "digi").join(", ")}`);
     // (a mode that is chosen moves the dial to its frequency in the band)
     if (digi && a.on && s.digiMode.value !== digi) s.setDigiMode(digi);
     if (d.on.value !== !!a.on) d.set(!!a.on);

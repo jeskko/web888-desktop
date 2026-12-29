@@ -98,7 +98,7 @@ you use the app, or don't. The other tools act in it when they are given
 its name (`"session": "bg1"`). So a program can, say, decode FT8 on one
 band for an hour and come back for what was heard, or record a broadcast.
 
-* **Decoders:** FT8, FT4, WSPR, JS8, CW, RTTY (with NAVTEX and DSC) and
+* **Decoders:** FT8, FT4, FT2, WSPR, JS8, CW, RTTY (with NAVTEX and DSC) and
   PSK, web888-ng's own, as compiled code. The rest are in the windows
   only.
 * **Receivers have few channels**, and each session takes one. So a
