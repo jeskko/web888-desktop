@@ -134,7 +134,7 @@ async function listen(app) {
   for (const w of ["img", "timecode"]) await app.js("rx-1", `(new Worker("${w}-worker.js", { type: "module" }).postMessage({ reset: true }), 1)`);
   await sleep(1000);
   const more = await app.js("rx-1", "wk");
-  check("every decoder's worker started", Object.keys(more).length === 13 && !Object.values(more).some((h) => h.startsWith("error")), JSON.stringify(more));
+  check("every decoder's worker started", Object.keys(more).length === 17 && !Object.values(more).some((h) => h.startsWith("error")), JSON.stringify(more));
   shot("panels");
   const got = await app.until("rx-1", `[...document.querySelectorAll("aside.cw td.msg")].map((x) => x.textContent).find((x) => /CQ DE N0CALL/.test(x))`, 35000, "CW text").catch((e) => String(e));
   check("CW decoded", /CQ DE N0CALL/.test(got), got.slice(0, 80));
